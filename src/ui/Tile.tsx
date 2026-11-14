@@ -60,9 +60,11 @@ export interface TileProps {
   note?: string
   /** 牌上方的小標籤，例如「建議」。 */
   mark?: string
+  /** 思考提示：建議打的牌上下跳動。 */
+  nudge?: boolean
 }
 
-export function Tile({ tile, back, size = 'md', selected, highlight, dim, onClick, title, tip, dealDelay, note, mark }: TileProps) {
+export function Tile({ tile, back, size = 'md', selected, highlight, dim, onClick, title, tip, dealDelay, note, mark, nudge }: TileProps) {
   const cls = [
     'tile',
     `tile-${size}`,
@@ -73,6 +75,7 @@ export function Tile({ tile, back, size = 'md', selected, highlight, dim, onClic
     onClick && 'clickable',
     tip && 'tai',
     dealDelay !== undefined && 'deal-in',
+    nudge && 'nudge',
   ]
     .filter(Boolean)
     .join(' ')

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { WIND_NAMES, tileName, type RuleConfig, type Tile as TileId } from '../engine'
+import { WIND_NAMES, createRng, tileName, type RuleConfig, type Tile as TileId } from '../engine'
 import {
   DOUBLE_DEADLINE_DISCARDS,
   DOUBLE_FACTORS,
@@ -13,9 +13,12 @@ import {
   type RoundState,
   type SeatView,
 } from '../game'
-import type { BotLevel } from '../ai'
+import { decide, type BotLevel } from '../ai'
 import { analyzeTurn } from '../analysis/discardAnalysis'
 import { DiscardHint } from './DiscardHint'
+import { analyzeTenpai } from '../analysis/tenpaiAnalysis'
+import { TenpaiHint } from './TenpaiHint'
+import { TIER_LABEL, explainTai, taiTier } from '../analysis/taiGlossary'
 import { DIFFICULTIES } from '../difficulty'
 import {
   STARTING_BALANCE,
@@ -52,6 +55,9 @@ const rel = (seat: number) => (seat - HUMAN + 4) % 4
 const dealtCount = (total: number, step: number | null) => (step === null ? total : Math.min(total, step))
 
 const taiTip = (n: TaiNote, suffix = '') => `${n.name}：+${n.tai} 台${suffix}。${n.reason}`
+
+/** 思考提示：輪到你出牌後過了幾毫秒，建議的牌開始跳動。 */
+const IDLE_HINT_MS = 15_000
 
 export function TableScreen({
   difficulty,
@@ -255,6 +261,8 @@ export function TableScreen({
             act={act}
             showHint={assist.discardHint}
             taiOn={assist.taiHints}
+            tenpaiOn={assist.tenpaiHint}
+            idleOn={assist.idleHint}
             deal={dealProgress}
             scoreSlot={
               stake.free ? undefined : (
@@ -615,6 +623,8 @@ function PlayerArea({
   act,
   showHint,
   taiOn,
+  tenpaiOn,
+  idleOn,
   deal,
   scoreSlot,
 }: {
@@ -625,6 +635,10 @@ function PlayerArea({
   act: (a: Action) => void
   showHint: boolean
   taiOn: boolean
+  /** 聽牌提示：打一張就聽時，比較每一種聽法。 */
+  tenpaiOn: boolean
+  /** 思考提示：想超過 15 秒時，建議的牌上下跳動。 */
+  idleOn: boolean
   deal: number | null
   scoreSlot?: React.ReactNode
 }) {
@@ -686,6 +700,29 @@ function PlayerArea({
     if (idx >= 0) setSelIdx(idx)
   }
 
+  // 聽牌提示：摸牌後打一張就能聽牌時（已經可以自摸就不用了）
+  const canTsumo = view.legal.some((a) => a.type === 'tsumo')
+  const tenpai = useMemo(
+    () => (tenpaiOn && canDiscard && !canTsumo ? analyzeTenpai(view, rules) : null),
+    [tenpaiOn, canDiscard, canTsumo, view, rules],
+  )
+  const tenpaiMarks = new Set<number>()
+  if (tenpai) for (const o of tenpai.options) tenpaiMarks.add(shown.lastIndexOf(o.discard))
+
+  // 思考提示：輪到你出牌後想了超過 15 秒，建議的牌（或自摸、槓的按鈕）上下跳動
+  const [idle, setIdle] = useState(false)
+  useEffect(() => {
+    setIdle(false)
+    if (!idleOn || !canDiscard) return
+    const id = setTimeout(() => setIdle(true), IDLE_HINT_MS)
+    return () => clearTimeout(id)
+  }, [idleOn, canDiscard, handKey])
+  const idleAction = useMemo<Action | null>(() => {
+    if (!idle || !canDiscard) return null
+    return analysis?.recommendation.action ?? decide(view, createRng(1), 'hard').action
+  }, [idle, canDiscard, analysis, view])
+  const nudgeIdx = idleAction?.type === 'discard' ? shown.lastIndexOf(idleAction.tile) : -1
+
   // 發牌中只顯示已經發到的牌，新發到的牌會飛進來
   const visible = dealtCount(handTiles.length, deal)
   const dealDelay = dealing ? 0 : undefined
@@ -705,6 +742,7 @@ function PlayerArea({
       <div className="hand-wrap">
         {/* 最佳出牌提示：浮在手牌上方，不會把手牌推動 */}
         {analysis && selected !== null && <DiscardHint analysis={analysis} tile={selected} onPick={pickTile} />}
+        {tenpai && selected === null && <TenpaiHint analysis={tenpai} onPick={pickTile} />}
         {!dealing && view.phase !== 'discard' && <ClaimChoices view={view} act={act} />}
         <div className="my-hand">
           {handTiles.slice(0, visible).map((t, i) => (
@@ -716,6 +754,8 @@ function PlayerArea({
               onClick={canDiscard ? () => clickTile(i) : undefined}
               tip={dealing ? undefined : tipAt(i)}
               dealDelay={dealDelay}
+              mark={tenpaiMarks.has(i) ? '聽' : undefined}
+              nudge={nudgeIdx === i && selIdx !== i}
             />
           ))}
           {drawn !== null && !dealing && (
@@ -726,6 +766,8 @@ function PlayerArea({
                 selected={selIdx === shown.length - 1}
                 onClick={canDiscard ? () => clickTile(shown.length - 1) : undefined}
                 tip={tipAt(shown.length - 1)}
+                mark={tenpaiMarks.has(shown.length - 1) ? '聽' : undefined}
+                nudge={nudgeIdx === shown.length - 1 && selIdx !== shown.length - 1}
               />
             </span>
           )}
@@ -737,7 +779,7 @@ function PlayerArea({
           <span className="action-hint">發牌中…</span>
         </div>
       ) : (
-        <ActionBar view={view} selected={selected} act={act} showHint={showHint} />
+        <ActionBar view={view} selected={selected} act={act} showHint={showHint} idleAction={idleAction} />
       )}
     </section>
   )
@@ -767,6 +809,13 @@ function TaiLegend({ hints, status }: { hints: ReturnType<typeof myTaiHints>; st
   )
 }
 
+/** 兩個動作是不是同一個（思考提示用來找出要跳動的按鈕）。 */
+function sameAction(a: Action, b: Action): boolean {
+  if (a.type !== b.type) return false
+  if ((a.type === 'ankan' || a.type === 'kakan') && (b.type === 'ankan' || b.type === 'kakan')) return a.tile === b.tile
+  return true
+}
+
 const CLAIM_LABEL: Partial<Record<Action['type'], string>> = {
   ron: '胡',
   pung: '碰',
@@ -780,11 +829,14 @@ function ActionBar({
   selected,
   act,
   showHint,
+  idleAction,
 }: {
   view: PlayerView
   selected: TileId | null
   act: (a: Action) => void
   showHint: boolean
+  /** 思考提示：想太久時建議的動作（對應的按鈕會跳動）。 */
+  idleAction: Action | null
 }) {
   const legal = view.legal
   const pending = view.pending
@@ -794,7 +846,12 @@ function ActionBar({
     return (
       <div className="action-bar">
         {special.map((a, i) => (
-          <button key={i} type="button" className={a.type === 'tsumo' ? 'action win' : 'action'} onClick={() => act(a)}>
+          <button
+            key={i}
+            type="button"
+            className={`${a.type === 'tsumo' ? 'action win' : 'action'}${idleAction && sameAction(a, idleAction) ? ' nudge' : ''}`}
+            onClick={() => act(a)}
+          >
             {a.type === 'tsumo' && '自摸'}
             {a.type === 'ankan' && `暗槓 ${tileName(a.tile)}`}
             {a.type === 'kakan' && `加槓 ${tileName(a.tile)}`}
@@ -804,6 +861,13 @@ function ActionBar({
           <button type="button" className="action primary" onClick={() => act({ type: 'discard', seat: HUMAN, tile: selected })}>
             打出 {tileName(selected)}
           </button>
+        ) : idleAction ? (
+          <span className="action-hint idle-hint">
+            想了一陣子了嗎？
+            {idleAction.type === 'discard'
+              ? `可以考慮打 ${tileName(idleAction.tile)}（正在跳動的那張）`
+              : `可以考慮${idleAction.type === 'tsumo' ? '自摸' : '槓'}（正在跳動的按鈕）`}
+          </span>
         ) : (
           <span className="action-hint">
             輪到你：點一張牌{showHint ? '看分析' : '選取'}
@@ -982,17 +1046,22 @@ function WinDetail({ result, round }: { result: Extract<RoundResult, { type: 'wi
           </span>
         )}
       </div>
+      <p className="tai-hover-note">胡了這些台型（滑鼠移到名稱上看說明）：</p>
       <table className="tai-table">
         <tbody>
           {result.score.items.map((item, i) => (
             <tr key={i}>
-              <td>{item.name}</td>
+              <td>
+                <TaiName name={item.name} tai={item.tai} />
+              </td>
               <td>{item.tai} 台</td>
             </tr>
           ))}
           {result.score.items.length === 0 && (
             <tr>
-              <td>無台（屁胡）</td>
+              <td>
+                <TaiName name="屁胡" label="無台（屁胡）" tai={0} />
+              </td>
               <td>0 台</td>
             </tr>
           )}
@@ -1015,6 +1084,17 @@ function WinDetail({ result, round }: { result: Extract<RoundResult, { type: 'wi
         ))}
       </ul>
     </>
+  )
+}
+
+/** 結算的台型名稱：依台數加金、銀、銅框，滑鼠移上去說明這是怎樣的胡牌方式。 */
+function TaiName({ name, tai, label = name }: { name: string; tai: number; label?: string }) {
+  const tier = taiTier(tai)
+  const tip = explainTai(name)
+  return (
+    <span className={`tai-name tier-${tier}`} data-tip={tip} tabIndex={tip ? 0 : undefined} aria-label={`${label}（${TIER_LABEL[tier]}）${tip ? `：${tip}` : ''}`}>
+      {label}
+    </span>
   )
 }
 

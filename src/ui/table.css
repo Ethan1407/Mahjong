@@ -2651,3 +2651,226 @@ span.hint-risk-why {
   display: flex;
   gap: 8px;
 }
+
+/* ─────────────────────────── 聽牌提示（TenpaiHint.tsx） ─────────────────────────── */
+.tenpai-hint {
+  position: absolute;
+  left: 50%;
+  /* 手牌上方有「聽」的小標籤，多留一點空間 */
+  bottom: calc(100% + 26px);
+  transform: translateX(-50%);
+  z-index: 14;
+  width: min(520px, calc(100vw - 24px));
+  max-height: min(52vh, 460px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--felt-card);
+  color: var(--felt-text);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 4px solid var(--gold);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+.tenpai-hint.collapsed {
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 4px 12px;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tenpai-sub {
+  font-size: 0.78rem;
+}
+.tenpai-close {
+  margin-left: auto;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.tenpai-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.tenpai-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid transparent;
+}
+.tenpai-row.best {
+  border-color: rgba(242, 184, 75, 0.7);
+  background: rgba(242, 184, 75, 0.1);
+}
+.tenpai-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  cursor: pointer;
+  flex: none;
+}
+.tenpai-pick:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.tenpai-label {
+  color: var(--gold);
+  font-weight: 700;
+  font-size: 0.78rem;
+}
+.tenpai-body {
+  min-width: 0;
+  flex: 1;
+}
+.tenpai-waits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px;
+}
+.tenpai-wait {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+.tenpai-left {
+  font-size: 0.68rem;
+  color: var(--felt-muted);
+  font-variant-numeric: tabular-nums;
+}
+.tenpai-wait.dead .tenpai-left {
+  text-decoration: line-through;
+}
+.tenpai-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 4px;
+  font-size: 0.8rem;
+}
+.chance-chip {
+  padding: 0 8px;
+  border-radius: 999px;
+  font-weight: 700;
+}
+.chance-chip.high {
+  background: rgba(111, 207, 151, 0.22);
+  color: #8fe0b0;
+}
+.chance-chip.mid {
+  background: rgba(242, 184, 75, 0.2);
+  color: #f5cd7e;
+}
+.chance-chip.low {
+  background: rgba(239, 107, 95, 0.2);
+  color: #f5a39b;
+}
+.tenpai-best {
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #2a1d05;
+  font-weight: 700;
+}
+.tenpai-notes {
+  margin-top: 2px;
+  color: var(--felt-muted);
+  font-size: 0.76rem;
+}
+.tenpai-bigger {
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(242, 184, 75, 0.12);
+  font-size: 0.82rem;
+}
+
+/* ─────────────────────────── 思考提示：建議的牌上下跳動 ─────────────────────────── */
+.tile.nudge {
+  animation: tile-nudge 0.9s ease-in-out infinite;
+  box-shadow:
+    0 0 0 2px var(--gold),
+    0 0 12px 2px rgba(242, 184, 75, 0.6),
+    0 calc(var(--w) * 0.06) 0 var(--tile-shadow);
+}
+.action.nudge {
+  animation: button-nudge 0.9s ease-in-out infinite;
+  box-shadow: 0 0 0 2px var(--gold), 0 0 12px 2px rgba(242, 184, 75, 0.6);
+}
+@keyframes tile-nudge {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-30%);
+  }
+}
+@keyframes button-nudge {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+.idle-hint {
+  color: var(--gold);
+  font-weight: 700;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* 不跳動，只留金色光暈 */
+  .tile.nudge,
+  .action.nudge {
+    animation: none;
+  }
+}
+
+/* ─────────────────────────── 結算：台型名稱（金、銀、銅框） ─────────────────────────── */
+.tai-hover-note {
+  margin: 4px 0 2px;
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+.tai-name {
+  display: inline-block;
+  padding: 2px 12px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  font-weight: 700;
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    var(--tier-frame) border-box;
+}
+.tai-name.tier-gold {
+  --tier-frame: linear-gradient(135deg, #fff1a8, #e2ab20 30%, #b8860b 55%, #ffe17a 80%, #c8961a);
+  box-shadow: 0 0 10px 1px rgba(242, 184, 75, 0.55);
+}
+.tai-name.tier-silver {
+  --tier-frame: linear-gradient(135deg, #ffffff, #c4ccd4 30%, #8a96a3 55%, #e8edf1 80%, #9aa5b0);
+  box-shadow: 0 0 6px rgba(160, 172, 184, 0.45);
+}
+.tai-name.tier-bronze {
+  --tier-frame: linear-gradient(135deg, #f3c39a, #c07a3e 35%, #8a4f22 60%, #d99a63 85%, #9c5c2c);
+}
+.tai-name[data-tip]:hover,
+.tai-name[data-tip]:focus-visible {
+  outline: none;
+  filter: brightness(1.08);
+}

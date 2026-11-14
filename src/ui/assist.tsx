@@ -14,9 +14,19 @@ export interface AssistSettings {
   botThoughts: boolean
   /** 用金框標出有台的牌組，滑鼠移上去說明原因與台數。 */
   taiHints: boolean
+  /** 摸牌後打一張就能聽牌時，列出每種聽法、聽哪些牌、剩幾張、幾台、哪個比較有機會胡。 */
+  tenpaiHint: boolean
+  /** 想超過 15 秒還沒出牌時，讓建議的那張牌上下跳動。 */
+  idleHint: boolean
 }
 
-export const DEFAULT_ASSIST: AssistSettings = { discardHint: true, botThoughts: false, taiHints: true }
+export const DEFAULT_ASSIST: AssistSettings = {
+  discardHint: true,
+  botThoughts: false,
+  taiHints: true,
+  tenpaiHint: true,
+  idleHint: true,
+}
 
 const STORAGE_KEY = 'mahjong.assist'
 
@@ -57,6 +67,16 @@ export const ASSIST_OPTIONS: OptionInfo[] = [
     key: 'discardHint',
     name: '最佳出牌提示',
     description: '手牌上標出建議打的牌；點選一張牌時，分析進攻效率、機會成本（慢幾步、會不會拆掉有台的組合）、放槍風險和誰可能需要這張，還能比較所有打法。',
+  },
+  {
+    key: 'tenpaiHint',
+    name: '聽牌提示',
+    description: '摸牌後只要打一張就能聽牌時，手牌上標出「聽」，並比較每一種聽法：聽哪些牌、還剩幾張、別人容不容易打出來、胡了幾台，以及哪一種最有機會胡。',
+  },
+  {
+    key: 'idleHint',
+    name: '思考提示',
+    description: '輪到你出牌、想了超過 15 秒時，建議打的那張牌會上下跳動提醒你（建議自摸或槓時，按鈕會跳動）。',
   },
   {
     key: 'taiHints',
