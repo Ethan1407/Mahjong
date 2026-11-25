@@ -5,6 +5,7 @@ import {
   DOUBLE_FACTORS,
   canDouble,
   describeEventFor,
+  recordOf,
   roundName,
   type Action,
   type MatchState,
@@ -13,6 +14,8 @@ import {
   type RoundState,
   type SeatView,
 } from '../game'
+import { reviewRound } from '../analysis/review'
+import { recordHandReview, summarizeReview } from '../mistakeStats'
 import { decide, type BotLevel } from '../ai'
 import { analyzeTurn } from '../analysis/discardAnalysis'
 import { DiscardHint } from './DiscardHint'
@@ -135,6 +138,16 @@ export function TableScreen({
     else if (result.discarder === null) outcome = { ...base, kind: 'tsumoAgainst' }
     else outcome = { ...base, kind: 'otherWin' }
     recordHandOutcome(outcome)
+    // 錯誤統計：用牌譜復盤你這一局的每一手（延後一點再做，不卡住結算畫面；復盤出錯也不影響對局）
+    const record = recordOf(round)
+    const meta = { match: seed, hand: match.handNumber, dealer: round.config.dealer === HUMAN }
+    setTimeout(() => {
+      try {
+        recordHandReview(summarizeReview(reviewRound(record, HUMAN, seatName), meta))
+      } catch (e) {
+        console.error('復盤失敗', e)
+      }
+    }, 0)
     // 只在這一局有結果時記一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result])

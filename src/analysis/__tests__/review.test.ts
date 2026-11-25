@@ -3,7 +3,8 @@ import { applyAction, recordOf } from '../../game'
 import { stackedRound, tile } from '../../game/__tests__/helpers'
 import type { DangerLevel } from '../../ai'
 import type { DiscardAnalysis } from '../discardAnalysis'
-import { gradeDiscard, reviewRound } from '../review'
+import { categorize, gradeDiscard, reviewRound, type Issue } from '../review'
+import { parseTiles } from '../../engine'
 
 // 三家對手只拿筒子和字牌，不會干擾自己的萬子、條子
 const OTHERS = ['111p 222p 333p 444p 5z 5z 6z 6z', '555p 666p 777p 888p 7z 7z 2z 2z', '999p 999s 333z 444z 22z 1z 5z']
@@ -22,7 +23,7 @@ describe('復盤：失誤分級', () => {
   it('打牌效最好（也是建議）的牌：沒問題', () => {
     const r = reviewFirstDiscard(HAND, '9s')
     expect(r.decisions).toHaveLength(1)
-    expect(r.decisions[0]).toMatchObject({ kind: 'discard', turn: 1, severity: 'none', issues: [] })
+    expect(r.decisions[0]).toMatchObject({ kind: 'discard', turn: 1, severity: 'none', issues: [], categories: [] })
     expect(r.counts.none).toBe(1)
   })
 
@@ -44,6 +45,7 @@ describe('復盤：失誤分級', () => {
     const d = reviewFirstDiscard('123m 456m 789m 123s 456s 77s', '7s').decisions[0]
     expect(d.severity).toBe('major')
     expect(d.issues[0].code).toBe('missed-win')
+    expect(d.categories).toEqual(['missed-win'])
   })
 
   it('可以胡別人的牌卻選擇不胡：大失誤', () => {
@@ -54,7 +56,7 @@ describe('復盤：失誤分級', () => {
     s = applyAction(s, { type: 'pass', seat: 0 })
     const r = reviewRound(recordOf(s), 0)
     expect(r.decisions).toHaveLength(1)
-    expect(r.decisions[0]).toMatchObject({ kind: 'pass-win', severity: 'major' })
+    expect(r.decisions[0]).toMatchObject({ kind: 'pass-win', severity: 'major', categories: ['missed-win'] })
     expect(r.counts.major).toBe(1)
   })
 
@@ -137,5 +139,28 @@ describe('gradeDiscard', () => {
     const g = gradeDiscard(a, tile('2m'))
     expect(g.defensive).toBe(false)
     expect(g.severity).toBe('major')
+  })
+})
+
+describe('錯誤類型', () => {
+  const eff: Issue = { code: 'fewer-tiles', severity: 'minor', text: '' }
+  const hand = parseTiles('123m 45m 79m 11s 357s 9p 1z 5z')
+
+  it('最好打孤張字牌卻打數字牌：太晚放棄字牌', () => {
+    expect(categorize(hand, tile('4m'), tile('1z'), [eff])).toEqual(['kept-honor'])
+  })
+
+  it('拆掉連在一起的牌、最好打的是孤張數字牌：太早拆搭子', () => {
+    expect(categorize(hand, tile('1s'), tile('9p'), [eff])).toEqual(['broke-partial'])
+  })
+
+  it('兩張都連著別的牌：搭子選擇不佳', () => {
+    expect(categorize(hand, tile('7m'), tile('3s'), [eff])).toEqual(['inefficient'])
+  })
+
+  it('同時犯好幾種錯就都列出；沒有問題就是空的', () => {
+    const danger: Issue = { code: 'avoidable-danger', severity: 'major', text: '' }
+    expect(categorize(hand, tile('4m'), tile('1z'), [eff, danger])).toEqual(['dangerous-discard', 'kept-honor'])
+    expect(categorize(hand, tile('4m'), tile('1z'), [])).toEqual([])
   })
 })

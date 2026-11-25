@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { DIFFICULTIES } from '../difficulty'
 import { loadStats, percent, resetStats, type StatLevel } from '../profile'
+import { CATEGORY_HINTS, CATEGORY_NAMES, MISTAKE_CATEGORIES } from '../analysis/review'
+import { loadMistakeStats, mistakesOf, resetMistakeStats, topCategories, type MistakeStats, type RoleStats } from '../mistakeStats'
 import { STAKES, STARTING_BALANCE, formatChips, formatMoney, loadWallet, netChips as netOf } from '../wallet'
 import { ChipChart } from './ChipChart'
 import { formatDuration } from './format'
@@ -13,6 +15,7 @@ const dateText = (t: number | null) =>
 
 export function ProfileScreen({ onBack }: { onBack: () => void }) {
   const [stats, setStats] = useState(loadStats)
+  const [mistakes, setMistakes] = useState(loadMistakeStats)
   // 只在進入畫面時讀一次（原本每次重繪都重讀 localStorage）
   const [wallet] = useState(loadWallet)
   const refills = wallet.refills ?? 0
@@ -62,6 +65,8 @@ export function ProfileScreen({ onBack }: { onBack: () => void }) {
           ))}
         </div>
       </section>
+
+      <MistakeSection m={mistakes} />
 
       <section aria-labelledby="chips-title">
         <h2 id="chips-title">籌碼變化</h2>
@@ -141,7 +146,10 @@ export function ProfileScreen({ onBack }: { onBack: () => void }) {
           type="button"
           className="wallet-reset"
           onClick={() => {
-            if (window.confirm('確定要清除所有遊玩數據嗎？（錢包不受影響）')) setStats(resetStats())
+            if (window.confirm('確定要清除所有遊玩數據和錯誤統計嗎？（錢包不受影響）')) {
+              setStats(resetStats())
+              setMistakes(resetMistakeStats())
+            }
           }}
         >
           清除遊玩數據
@@ -191,5 +199,127 @@ function StakeTable({ byStake }: { byStake: ReturnType<typeof loadStats>['byStak
         ))}
       </tbody>
     </table>
+  )
+}
+
+/** 最近幾局：回答「我最近 20 局最常犯的錯誤是什麼？」 */
+const RECENT_HANDS = 20
+
+const roleRate = (r: RoleStats) => percent(r.mistakes, r.decisions)
+
+/** 錯誤統計：每打完一局自動復盤，累計你的失誤。 */
+function MistakeSection({ m }: { m: MistakeStats }) {
+  const recentTop = topCategories(m, RECENT_HANDS)
+  const recentCount = Math.min(RECENT_HANDS, m.recent.length)
+  const total = mistakesOf(m.bySeverity)
+  const { dealer, other } = m.byRole
+  const dealerRate = dealer.decisions > 0 ? dealer.mistakes / dealer.decisions : null
+  const otherRate = other.decisions > 0 ? other.mistakes / other.decisions : null
+  return (
+    <section aria-labelledby="mistake-title">
+      <h2 id="mistake-title">錯誤統計</h2>
+      <p className="section-note">
+        每打完一局，系統會用牌譜重播並逐手檢查你的打牌（只用你當時看得到的資訊）。小失誤：有效進張少 1～3 張；中失誤：少 4 張以上；大失誤：向聽數倒退、該胡沒胡，或有安全牌卻打危險牌。對手有威脅時改打安全牌算防守，不算失誤。
+      </p>
+      {m.hands === 0 ? (
+        <p className="section-note">還沒有復盤過的對局，打完一局就會開始統計。</p>
+      ) : (
+        <>
+          <div className="stat-grid">
+            <div className="stat-card">
+              <span className="stat-label">失誤率</span>
+              <strong className="stat-value">{percent(total, m.decisions)}</strong>
+              <span className="stat-note">
+                {m.hands} 局、{m.decisions} 手中有 {total} 手失誤
+              </span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-label">大失誤</span>
+              <strong className="stat-value">{m.bySeverity.major} 次</strong>
+            </div>
+            <div className="stat-card">
+              <span className="stat-label">中失誤</span>
+              <strong className="stat-value">{m.bySeverity.medium} 次</strong>
+            </div>
+            <div className="stat-card">
+              <span className="stat-label">小失誤</span>
+              <strong className="stat-value">{m.bySeverity.minor} 次</strong>
+            </div>
+          </div>
+
+          <h3>最近 {recentCount} 局最常犯的錯誤</h3>
+          {recentTop.length === 0 ? (
+            <p className="section-note">最近 {recentCount} 局沒有失誤，繼續保持！</p>
+          ) : (
+            <ol className="mistake-top">
+              {recentTop.slice(0, 3).map(({ category, count }) => (
+                <li key={category}>
+                  <strong>{CATEGORY_NAMES[category]}</strong>（{count} 次）
+                  <span className="stat-note">　{CATEGORY_HINTS[category]}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+
+          <h3>各類型累計</h3>
+          <table className="stat-table">
+            <thead>
+              <tr>
+                <th>錯誤類型</th>
+                <th>累計</th>
+                <th>最近一次</th>
+              </tr>
+            </thead>
+            <tbody>
+              {MISTAKE_CATEGORIES.map((c) => (
+                <tr key={c}>
+                  <td>{CATEGORY_NAMES[c]}</td>
+                  <td>{m.byCategory[c].count} 次</td>
+                  <td>{dateText(m.byCategory[c].lastAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <h3>當莊和不當莊</h3>
+          <table className="stat-table">
+            <thead>
+              <tr>
+                <th></th>
+                <th>局數</th>
+                <th>檢查手數</th>
+                <th>失誤</th>
+                <th>失誤率</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>當莊</td>
+                <td>{dealer.hands}</td>
+                <td>{dealer.decisions}</td>
+                <td>{dealer.mistakes}</td>
+                <td>{roleRate(dealer)}</td>
+              </tr>
+              <tr>
+                <td>不當莊</td>
+                <td>{other.hands}</td>
+                <td>{other.decisions}</td>
+                <td>{other.mistakes}</td>
+                <td>{roleRate(other)}</td>
+              </tr>
+            </tbody>
+          </table>
+          {dealerRate !== null && otherRate !== null && (
+            <p className="section-note">
+              {Math.abs(dealerRate - otherRate) < 0.02
+                ? '當莊和不當莊的失誤率差不多。'
+                : dealerRate > otherRate
+                  ? '當莊時失誤率比較高，當莊可能比較緊張，打牌前多想一下。'
+                  : '不當莊時失誤率比較高。'}
+            </p>
+          )}
+        </>
+      )}
+    </section>
   )
 }

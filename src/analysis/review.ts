@@ -11,7 +11,7 @@
  *
  * 目前只檢查打牌與放過胡牌；吃碰槓的判斷之後再加。
  */
-import { tileName, type Tile } from '../engine'
+import { isHonor, tileName, toCounts, type Tile } from '../engine'
 import { getView, legalActions, replayRound, type Action, type RoundRecord, type Seat } from '../game'
 import type { DangerLevel } from '../ai'
 import { analyzeTurn, type DiscardAnalysis, type DiscardReport } from './discardAnalysis'
@@ -101,6 +101,71 @@ export function gradeDiscard(analysis: DiscardAnalysis, played: Tile): DiscardGr
 
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`
 
+// ─────────────────────────── 錯誤類型 ───────────────────────────
+
+/** 失誤的類型（統計「最常犯哪一種錯」用）。一手牌可能同時犯好幾種。 */
+export type MistakeCategory =
+  /** 該胡沒胡。 */
+  | 'missed-win'
+  /** 有安全牌卻打危險牌。 */
+  | 'dangerous-discard'
+  /** 留著沒用的字牌，反而拆掉數字牌。 */
+  | 'kept-honor'
+  /** 拆掉連在一起的牌（搭子、對子、面子），留下孤張。 */
+  | 'broke-partial'
+  /** 其他牌效選擇不佳（例如留錯了搭子）。 */
+  | 'inefficient'
+
+export const MISTAKE_CATEGORIES: readonly MistakeCategory[] = ['missed-win', 'dangerous-discard', 'kept-honor', 'broke-partial', 'inefficient']
+
+export const CATEGORY_NAMES: Record<MistakeCategory, string> = {
+  'missed-win': '該胡沒胡',
+  'dangerous-discard': '有安全牌卻打危險牌',
+  'kept-honor': '太晚放棄字牌',
+  'broke-partial': '太早拆搭子',
+  inefficient: '搭子選擇不佳',
+}
+
+export const CATEGORY_HINTS: Record<MistakeCategory, string> = {
+  'missed-win': '能自摸或胡牌時，記得按「胡」',
+  'dangerous-discard': '對手快聽牌時，先找一樣快、又比較安全的牌',
+  'kept-honor': '沒有對子、沒有台的孤張字牌，早點打掉',
+  'broke-partial': '先打孤張，連在一起的牌（搭子、對子）留著',
+  inefficient: '比較兩種搭子還能進幾張牌，留進張多的',
+}
+
+/** 這張牌在手上是不是孤張：只有一張，而且同花色前後兩格內都沒有牌（字牌只看張數）。 */
+function isLone(counts: readonly number[], t: Tile): boolean {
+  if (counts[t] !== 1) return false
+  if (isHonor(t)) return true
+  const suit = Math.floor(t / 9)
+  for (let d = -2; d <= 2; d++) {
+    const u = t + d
+    if (d !== 0 && Math.floor(u / 9) === suit && u >= 0 && counts[u] > 0) return false
+  }
+  return true
+}
+
+/**
+ * 把一手的問題歸類。hand：打牌前的暗手；best：牌效最好的那張。
+ * 牌效的失誤再依「最好的那張是什麼牌」細分：最好打孤張字牌 → 太晚放棄字牌；
+ * 自己打的牌連著別的牌、最好的是孤張 → 太早拆搭子；其他 → 搭子選擇不佳。
+ */
+export function categorize(hand: readonly Tile[], played: Tile | null, best: Tile | null, issues: readonly Issue[]): MistakeCategory[] {
+  const out = new Set<MistakeCategory>()
+  const counts = toCounts(hand)
+  for (const i of issues) {
+    if (i.code === 'missed-win') out.add('missed-win')
+    else if (i.code === 'avoidable-danger') out.add('dangerous-discard')
+    else if (played !== null && best !== null) {
+      if (isHonor(best) && isLone(counts, best) && !isHonor(played)) out.add('kept-honor')
+      else if (!isLone(counts, played) && isLone(counts, best)) out.add('broke-partial')
+      else out.add('inefficient')
+    }
+  }
+  return MISTAKE_CATEGORIES.filter((c) => out.has(c))
+}
+
 export interface ReviewedDecision {
   /** 牌譜的第幾步（從 0 開始）。 */
   stepIndex: number
@@ -110,6 +175,8 @@ export interface ReviewedDecision {
   action: Action
   severity: Severity
   issues: Issue[]
+  /** 錯誤類型（沒有失誤時是空陣列）。 */
+  categories: MistakeCategory[]
   defensive: boolean
   /** 打牌前的分析（放過胡牌時為 null）。 */
   analysis: DiscardAnalysis | null
@@ -151,6 +218,7 @@ export function reviewRound(
         action,
         severity: 'major',
         issues: [{ code: 'missed-win', severity: 'major', text: `可以胡${tileName(before.pending!.tile)}，卻選擇不胡` }],
+        categories: ['missed-win'],
         defensive: false,
         analysis: null,
         played: null,
@@ -159,12 +227,14 @@ export function reviewRound(
     }
     if (action.type !== 'discard') return
 
-    const analysis = analyzeTurn(getView(before, seat), before.rules, seatName)!
+    const view = getView(before, seat)
+    const analysis = analyzeTurn(view, before.rules, seatName)!
     const grade = gradeDiscard(analysis, action.tile)
-    const issues = [...grade.issues]
-    if (couldWin?.type === 'tsumo') {
-      issues.unshift({ code: 'missed-win', severity: 'major', text: `已經自摸了，卻把${tileName(action.tile)}打出去` })
-    }
+    // 已經自摸了還打牌：錯的是沒有胡，打完之後牌效變差只是結果，不另外算
+    const issues: Issue[] =
+      couldWin?.type === 'tsumo'
+        ? [{ code: 'missed-win', severity: 'major', text: `已經自摸了，卻把${tileName(action.tile)}打出去` }]
+        : grade.issues
     decisions.push({
       stepIndex: i,
       turn,
@@ -172,6 +242,7 @@ export function reviewRound(
       action,
       severity: worst(issues),
       issues,
+      categories: categorize(view.hand, action.tile, analysis.best.tile, issues),
       defensive: grade.defensive,
       analysis,
       played: analysis.reports.find((r) => r.tile === action.tile)!,
