@@ -88,6 +88,12 @@ export interface RoundConfig {
   wallTiles?: Tile[]
 }
 
+/**
+ * 牌譜的一步：玩家做的每一個決定（打牌、吃碰槓胡、過），以及台數加倍。
+ * 摸牌、補花都是由牌牆自動決定的，不用記；有了種子和這些步驟就能完整重播一局。
+ */
+export type RecordStep = { type: 'action'; action: Action } | { type: 'double'; by: Seat; factor: number }
+
 export interface RoundState {
   config: RoundConfig
   rules: RuleConfig
@@ -108,4 +114,6 @@ export interface RoundState {
   pending: PendingClaim | null
   result: RoundResult | null
   log: GameEvent[]
+  /** 牌譜：這一局到目前為止的每一步（重播、復盤用，見 record.ts）。 */
+  steps: RecordStep[]
 }

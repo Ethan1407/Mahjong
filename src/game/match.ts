@@ -3,6 +3,7 @@
  */
 import { createRng, type RuleConfig, type Rng } from '../engine'
 import type { Bot } from './bots'
+import { recordOf, type RoundRecord } from './record'
 import { applyAction, seatsToAct, startRound } from './round'
 import type { RoundResult, RoundState, Seat } from './types'
 import { getView } from './view'
@@ -29,6 +30,8 @@ export interface HandRecord {
   seed: number
   result: RoundResult
   deltas: number[]
+  /** 這一局的牌譜（重播、復盤用）。 */
+  record: RoundRecord
 }
 
 export interface OpeningDice {
@@ -116,6 +119,7 @@ export function nextHand(m: MatchState): MatchState {
     seed: round.config.seed,
     result,
     deltas,
+    record: recordOf(round),
   }
 
   // 莊家胡牌或流局 → 連莊；閒家胡牌 → 下莊

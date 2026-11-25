@@ -35,7 +35,8 @@ src/
     match.ts       一將：連莊、換莊、換圈、累計分數
     bots.ts        測試用的簡單機器人
     log.ts         對局事件的中文敘述
-  analysis/        打牌分析（discardAnalysis.ts：每張牌的效率、機會成本、放槍風險、他人需求）、聽牌提示（tenpaiAnalysis.ts）、台數提示與台型說明（taiGlossary.ts）
+    record.ts      牌譜：記錄每一步決定，可以完整重播一局（存成 JSON）
+  analysis/        打牌分析（discardAnalysis.ts：每張牌的效率、機會成本、放槍風險、他人需求）、聽牌提示（tenpaiAnalysis.ts）、對局復盤與失誤分級（review.ts）、台數提示與台型說明（taiGlossary.ts）
   engine/          規則引擎（純 TypeScript，不依賴畫面）
     tiles.ts       牌的定義與工具
     rng.ts         可指定種子的亂數（重播、復盤用）

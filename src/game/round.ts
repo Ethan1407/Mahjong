@@ -62,6 +62,7 @@ export function startRound(config: RoundConfig): RoundState {
     pending: null,
     result: null,
     log: [{ type: 'deal', dealer: config.dealer }],
+    steps: [],
   }
   for (let i = 0; i < 4; i++) {
     const seat = (config.dealer + i) % 4
@@ -93,6 +94,7 @@ export function cloneRound(s: RoundState): RoundState {
       responses: [...s.pending.responses],
     },
     log: [...s.log],
+    steps: [...s.steps],
   }
 }
 
@@ -118,6 +120,7 @@ export function doubleStakes(state: RoundState, by: Seat, factor = 2): RoundStat
   const s = cloneRound(state)
   s.doubled = { by, fromPerTai: s.rules.perTai, factor }
   s.rules = { ...s.rules, perTai: s.rules.perTai * factor }
+  s.steps.push({ type: 'double', by, factor })
   return s
 }
 
@@ -240,6 +243,7 @@ export function applyAction(state: RoundState, action: Action): RoundState {
     throw new Error(`不合法的動作：${JSON.stringify(action)}（階段 ${state.phase}，輪到 ${state.turn}）`)
   }
   const s = cloneRound(state)
+  s.steps.push({ type: 'action', action })
   const p = s.players[action.seat]
 
   switch (action.type) {
