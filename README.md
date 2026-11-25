@@ -24,7 +24,7 @@ npm run build      # 建置到 dist/
 src/
   variants.ts      玩法清單（台麻、日麻、三麻；新增玩法在此登記）
   difficulty.ts    機器人難度清單
-  ui/              畫面元件：SetupScreen（選玩法與難度）、TableScreen（牌桌）、TutorialScreen（教學）、Tile（牌面）
+  ui/              畫面元件：ReplayScreen（復盤：逐手播放、標出失誤）、SetupScreen（選玩法與難度）、TableScreen（牌桌）、TutorialScreen（教學）、Tile（牌面）
   tutorial/        教學模式劇本，各玩法分開（taiwan16.ts；日麻、三麻之後加入），每一步都有測試驗證
   ai/              機器人
     danger.ts      放槍危險度估計（對手聽牌機率、筋、壁、一色…；打牌分析也用它）
@@ -36,8 +36,9 @@ src/
     bots.ts        測試用的簡單機器人
     log.ts         對局事件的中文敘述
     record.ts      牌譜：記錄每一步決定，可以完整重播一局（存成 JSON）
+  replays.ts       最近 20 局的牌譜（個人中心可以打開來復盤）
   mistakeStats.ts  錯誤統計：每局結束自動復盤，累計各類型失誤（最近 20 局、當莊與否），顯示在個人中心
-  analysis/        打牌分析（discardAnalysis.ts：每張牌的效率、機會成本、放槍風險、他人需求）、聽牌提示（tenpaiAnalysis.ts）、對局復盤、失誤分級與錯誤類型（review.ts）、台數提示與台型說明（taiGlossary.ts）
+  analysis/        打牌分析（discardAnalysis.ts：每張牌的效率、機會成本、放槍風險、他人需求）、聽牌提示（tenpaiAnalysis.ts）、對局復盤、失誤分級與錯誤類型（review.ts）、復盤畫面的逐手格（replayFrames.ts）、台數提示與台型說明（taiGlossary.ts）
   engine/          規則引擎（純 TypeScript，不依賴畫面）
     tiles.ts       牌的定義與工具
     rng.ts         可指定種子的亂數（重播、復盤用）
@@ -59,6 +60,6 @@ scripts/simulate.ts  命令列模擬器
 | 3 | 牌桌畫面、教學模式畫面 | ✅ |
 | 4 | 機器人 AI（簡單／中等／困難） | ✅ |
 | 5 | 打牌分析：進攻效率、機會成本、放槍風險、他人需求、綜合建議 | ✅ |
-| 6 | 吃碰建議、對局復盤、新手教學 | ⬜ |
+| 6 | 對局復盤（牌譜、失誤分級、錯誤統計、復盤畫面）✅；吃碰建議、新手教學 ⬜ | 🚧 |
 | 7 | 動畫、音效、手機版、部署 | ⬜ |
 | 8 | 其他玩法：日本麻將、三人麻將（規則引擎已支援十三張牌型） | ⬜ |

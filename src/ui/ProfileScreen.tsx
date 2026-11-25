@@ -7,6 +7,8 @@ import { STAKES, STARTING_BALANCE, formatChips, formatMoney, loadWallet, netChip
 import { ChipChart } from './ChipChart'
 import { formatDuration } from './format'
 import { DecorMenu } from './DecorMenu'
+import { ReplayScreen } from './ReplayScreen'
+import { REPLAY_LIMIT, clearReplays, loadReplays, type SavedReplay } from '../replays'
 
 const LEVELS: StatLevel[] = ['easy', 'normal', 'hard']
 const moneyClass = (n: number) => (n > 0 ? 'pos' : n < 0 ? 'neg' : undefined)
@@ -16,6 +18,8 @@ const dateText = (t: number | null) =>
 export function ProfileScreen({ onBack }: { onBack: () => void }) {
   const [stats, setStats] = useState(loadStats)
   const [mistakes, setMistakes] = useState(loadMistakeStats)
+  const [replays, setReplays] = useState(loadReplays)
+  const [open, setOpen] = useState<SavedReplay | null>(null)
   // 只在進入畫面時讀一次（原本每次重繪都重讀 localStorage）
   const [wallet] = useState(loadWallet)
   const refills = wallet.refills ?? 0
@@ -67,6 +71,38 @@ export function ProfileScreen({ onBack }: { onBack: () => void }) {
       </section>
 
       <MistakeSection m={mistakes} />
+
+      <section aria-labelledby="replays-title">
+        <h2 id="replays-title">最近的對局</h2>
+        <p className="section-note">保留最近 {REPLAY_LIMIT} 局的牌譜，可以逐手復盤、看每一手的分析。</p>
+        {replays.length === 0 ? (
+          <p className="section-note">還沒有存下的對局，打完一局就會出現在這裡。</p>
+        ) : (
+          <ul className="replay-list">
+            {replays.map((r) => (
+              <li key={r.id}>
+                <span className="stat-note">{dateText(r.at)}</span>
+                <span className="replay-list-text">
+                  <strong>
+                    {r.roundLabel}
+                    {r.dealer ? '（你當莊）' : ''}
+                  </strong>
+                  <br />
+                  {r.resultText.split('。')[0]}
+                  <br />
+                  <span className="stat-note">
+                    大失誤 {r.counts.major}・中失誤 {r.counts.medium}・小失誤 {r.counts.minor}
+                  </span>
+                </span>
+                <button type="button" onClick={() => setOpen(r)}>
+                  復盤
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      {open && <ReplayScreen record={open.record} title={open.roundLabel} onClose={() => setOpen(null)} />}
 
       <section aria-labelledby="chips-title">
         <h2 id="chips-title">籌碼變化</h2>
@@ -146,9 +182,11 @@ export function ProfileScreen({ onBack }: { onBack: () => void }) {
           type="button"
           className="wallet-reset"
           onClick={() => {
-            if (window.confirm('確定要清除所有遊玩數據和錯誤統計嗎？（錢包不受影響）')) {
+            if (window.confirm('確定要清除所有遊玩數據、錯誤統計和對局紀錄嗎？（錢包不受影響）')) {
               setStats(resetStats())
               setMistakes(resetMistakeStats())
+              clearReplays()
+              setReplays([])
             }
           }}
         >

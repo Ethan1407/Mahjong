@@ -5,6 +5,7 @@ import {
   DOUBLE_FACTORS,
   canDouble,
   describeEventFor,
+  describeResult,
   recordOf,
   roundName,
   type Action,
@@ -16,6 +17,8 @@ import {
 } from '../game'
 import { reviewRound } from '../analysis/review'
 import { recordHandReview, summarizeReview } from '../mistakeStats'
+import { saveReplay } from '../replays'
+import { ReplayScreen } from './ReplayScreen'
 import { decide, type BotLevel } from '../ai'
 import { analyzeTurn } from '../analysis/discardAnalysis'
 import { DiscardHint } from './DiscardHint'
@@ -86,10 +89,15 @@ export function TableScreen({
   const result = round?.result ?? null
   /** 一局結束後按了「檢視對局」：關掉結算視窗，攤開所有人的手牌。 */
   const [reviewing, setReviewing] = useState(false)
+  /** 復盤畫面（逐手分析剛打完的這一局）。 */
+  const [replaying, setReplaying] = useState(false)
+  // 牌譜要固定同一個物件：牌桌每秒都會重繪（計時），不然復盤畫面會一直重算
+  const finishedRecord = useMemo(() => (round?.result ? recordOf(round) : null), [round])
   useEffect(() => {
     if (!result) {
       setRefilled(false)
       setReviewing(false)
+      setReplaying(false)
       return
     }
     if (stake.free) return
@@ -141,9 +149,22 @@ export function TableScreen({
     // 錯誤統計：用牌譜復盤你這一局的每一手（延後一點再做，不卡住結算畫面；復盤出錯也不影響對局）
     const record = recordOf(round)
     const meta = { match: seed, hand: match.handNumber, dealer: round.config.dealer === HUMAN }
+    const roundLabel = roundName(match.roundWind, match.dealerChanges)
+    const resultText = describeResult(result, seatName)
     setTimeout(() => {
       try {
-        recordHandReview(summarizeReview(reviewRound(record, HUMAN, seatName), meta))
+        const review = reviewRound(record, HUMAN, seatName)
+        recordHandReview(summarizeReview(review, meta))
+        // 存牌譜，個人中心可以再打開來復盤
+        saveReplay({
+          id: `${meta.match}:${meta.hand}`,
+          at: Date.now(),
+          roundLabel,
+          resultText,
+          dealer: meta.dealer,
+          counts: review.counts,
+          record,
+        })
       } catch (e) {
         console.error('復盤失敗', e)
       }
@@ -304,6 +325,7 @@ export function TableScreen({
           onNext={next}
           onLeave={onExit}
           onReview={() => setReviewing(true)}
+          onReplay={() => setReplaying(true)}
         />
       )}
       {round.result && reviewing && (
@@ -313,11 +335,17 @@ export function TableScreen({
             <button type="button" className="action" onClick={() => setReviewing(false)}>
               看結算
             </button>
+            <button type="button" className="action" onClick={() => setReplaying(true)}>
+              復盤分析
+            </button>
             <button type="button" className="action primary" onClick={next} autoFocus>
               下一局 →
             </button>
           </div>
         </div>
+      )}
+      {finishedRecord && replaying && (
+        <ReplayScreen record={finishedRecord} title={roundName(match.roundWind, match.dealerChanges)} onClose={() => setReplaying(false)} />
       )}
       <PlayClock seconds={playTime.seconds} paused={playTime.paused} />
       {burst && <GoldBurst key={burst.key} text={burst.text} sub={burst.sub} effect={burst.effect} action="win" onDone={endBurst} />}
@@ -972,6 +1000,7 @@ function ResultDialog({
   onNext,
   onLeave,
   onReview,
+  onReplay,
 }: {
   result: RoundResult
   round: RoundState
@@ -982,6 +1011,8 @@ function ResultDialog({
   onLeave: () => void
   /** 關掉結算視窗，回到牌桌看剛剛那一局（所有人的牌都攤開）。 */
   onReview: () => void
+  /** 打開復盤畫面：逐手檢查你這一局的打牌。 */
+  onReplay: () => void
 }) {
   return (
     <div className="dialog-backdrop">
@@ -1013,6 +1044,9 @@ function ResultDialog({
           </button>
           <button type="button" className="action" onClick={onReview}>
             檢視對局
+          </button>
+          <button type="button" className="action" onClick={onReplay}>
+            復盤分析
           </button>
           <button type="button" className="action primary" onClick={onNext} autoFocus>
             下一局

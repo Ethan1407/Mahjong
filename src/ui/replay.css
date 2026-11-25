@@ -1,0 +1,349 @@
+/* ─────────────────────────── 復盤畫面 ─────────────────────────── */
+:root {
+  --sev-none: #1f7a4a;
+  --sev-none-bg: #e3f0e8;
+  --sev-minor: #6b5d00;
+  --sev-minor-bg: #f5eec2;
+  --sev-medium: #8a4300;
+  --sev-medium-bg: #fbe0c4;
+  --sev-major: #a3231a;
+  --sev-major-bg: #f9d3cf;
+  --replay-active: #fff7e0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --sev-none: #6fd09a;
+    --sev-none-bg: #1f3329;
+    --sev-minor: #e8d77a;
+    --sev-minor-bg: #3a3518;
+    --sev-medium: #f6b46e;
+    --sev-medium-bg: #3f2a15;
+    --sev-major: #ff9b90;
+    --sev-major-bg: #4a1f1b;
+    --replay-active: #2c2a1c;
+  }
+}
+:root[data-theme='dark'] {
+  --sev-none: #6fd09a;
+  --sev-none-bg: #1f3329;
+  --sev-minor: #e8d77a;
+  --sev-minor-bg: #3a3518;
+  --sev-medium: #f6b46e;
+  --sev-medium-bg: #3f2a15;
+  --sev-major: #ff9b90;
+  --sev-major-bg: #4a1f1b;
+  --replay-active: #2c2a1c;
+}
+
+.replay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow-y: auto;
+  background: var(--bg);
+  color: var(--text);
+}
+.replay-inner {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 20px 16px 48px;
+}
+.replay h2 {
+  margin: 0;
+  font-size: 1.3rem;
+}
+.replay button:not(.tile):not(.link-button) {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+}
+.replay button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.replay button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.replay-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.replay-summary {
+  margin: 4px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.replay .replay-close {
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+/* 失誤等級的標籤 */
+.sev-chip {
+  display: inline-block;
+  padding: 1px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.sev-chip.none {
+  color: var(--sev-none);
+  background: var(--sev-none-bg);
+}
+.sev-chip.minor {
+  color: var(--sev-minor);
+  background: var(--sev-minor-bg);
+}
+.sev-chip.medium {
+  color: var(--sev-medium);
+  background: var(--sev-medium-bg);
+}
+.sev-chip.major {
+  color: var(--sev-major);
+  background: var(--sev-major-bg);
+}
+
+/* 時間軸：你的每一手 */
+.replay-timeline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.replay .tl-dot {
+  min-width: 30px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1.5px solid transparent;
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.replay .tl-dot.none {
+  color: var(--sev-none);
+  background: var(--sev-none-bg);
+}
+.replay .tl-dot.minor {
+  color: var(--sev-minor);
+  background: var(--sev-minor-bg);
+}
+.replay .tl-dot.medium {
+  color: var(--sev-medium);
+  background: var(--sev-medium-bg);
+}
+.replay .tl-dot.major {
+  color: var(--sev-major);
+  background: var(--sev-major-bg);
+}
+.replay .tl-dot.current {
+  border-color: var(--text);
+}
+
+.replay-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.replay-pos {
+  min-width: 64px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.replay-gap {
+  flex: 1;
+}
+.replay-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+.replay-step {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-weight: 600;
+}
+
+.replay-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 820px) {
+  .replay-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .replay-gap {
+    display: none;
+  }
+}
+
+.replay-board {
+  display: grid;
+  gap: 8px;
+}
+.replay-wall {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.replay-seat {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 6px;
+}
+.replay-seat.active {
+  background: var(--replay-active);
+  border-color: var(--gold-text);
+}
+.replay-seat-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.replay-wind {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.replay-hand,
+.replay-river {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 2px;
+}
+.replay-hand.marked {
+  /* 留位置給牌上方的標籤（你打、最快、建議） */
+  padding-top: 14px;
+}
+.replay-hand .meld {
+  margin-left: 8px;
+}
+.replay-hidden {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.replay-panel {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.replay-panel.muted {
+  color: var(--muted);
+}
+.replay-panel p {
+  margin: 8px 0;
+}
+.replay-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.replay-issues,
+.replay-cats {
+  margin: 8px 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: 4px;
+}
+.replay-cats {
+  font-size: 0.9rem;
+}
+.replay-rec {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.replay-compare td {
+  padding: 4px 8px;
+}
+.replay-tile-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.replay-compare tr.played {
+  background: var(--replay-active);
+}
+.replay-tag {
+  font-size: 0.72rem;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--badge-bg);
+}
+.risk-text.mid {
+  color: var(--sev-medium);
+  font-weight: 700;
+}
+.risk-text.high {
+  color: var(--sev-major);
+  font-weight: 700;
+}
+.replay .link-button {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* 個人中心：最近的對局 */
+.replay-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.replay-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.replay-list .replay-list-text {
+  flex: 1;
+  min-width: 180px;
+  font-size: 0.9rem;
+}
+.replay-list button {
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1.5px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+  cursor: pointer;
+  font-weight: 600;
+}
