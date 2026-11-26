@@ -393,3 +393,22 @@
   font-size: 0.85rem;
   color: var(--sev-major);
 }
+
+.replay-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: -4px 0 12px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.replay-keys {
+  margin-left: auto;
+}
+@media (hover: none) {
+  /* 手機沒有鍵盤，不顯示快捷鍵說明 */
+  .replay-keys {
+    display: none;
+  }
+}

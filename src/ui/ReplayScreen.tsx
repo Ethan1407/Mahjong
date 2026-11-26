@@ -92,6 +92,15 @@ export function ReplayScreen({ record, title, onClose }: { record: RoundRecord; 
         </header>
 
         <Timeline frames={frames} index={index} onPick={go} />
+        <p className="replay-legend">
+          <span>每一格是你的一手（數字是第幾巡），點一下就跳過去：</span>
+          {(['none', 'minor', 'medium', 'major'] as const).map((sev) => (
+            <span key={sev} className={`sev-chip ${sev}`}>
+              {SEVERITY_NAMES[sev]}
+            </span>
+          ))}
+          <span className="replay-keys">鍵盤：← → 上一步／下一步，Esc 關閉</span>
+        </p>
 
         <div className="replay-controls">
           <button type="button" onClick={() => go(0)} disabled={index === 0} aria-label="第一步">

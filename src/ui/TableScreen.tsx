@@ -49,6 +49,7 @@ import { Tile, TileRow } from './Tile'
 import { AssistMenu, useAssist } from './assist'
 import { DiceScreen } from './DiceScreen'
 import { DecorMenu } from './DecorMenu'
+import { loadSoundOn, playSound, saveSoundOn, soundsForEvents, unlockAudio } from '../sound'
 import { useCosmetics } from '../cosmetics'
 import { OpponentInsights } from './OpponentInsights'
 import { DEAL_STEPS, HUMAN, seatName, useGame } from './useGame'
@@ -174,6 +175,32 @@ export function TableScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result])
 
+  // 音效：每次牌局有新的事件就播對應的聲音（發牌動畫期間不播）
+  const [soundOn, setSoundOn] = useState(loadSoundOn)
+  const toggleSound = () => {
+    setSoundOn((on) => {
+      saveSoundOn(!on)
+      if (!on) unlockAudio()
+      return !on
+    })
+  }
+  useEffect(() => {
+    // 瀏覽器規定要使用者操作過才能出聲：第一次點擊時建立音訊
+    window.addEventListener('pointerdown', unlockAudio, { once: true })
+    return () => window.removeEventListener('pointerdown', unlockAudio)
+  }, [])
+  const heard = useRef<{ round: RoundState | null; len: number }>({ round: null, len: 0 })
+  useEffect(() => {
+    if (!round) return
+    const prev = heard.current
+    // 新的一局：從頭開始記，發牌和補花不出聲
+    const sameRound = prev.round !== null && prev.round.config === round.config
+    const from = sameRound ? prev.len : round.log.length
+    heard.current = { round, len: round.log.length }
+    if (!soundOn || dealProgress !== null || from >= round.log.length) return
+    for (const name of soundsForEvents(round.log.slice(from), HUMAN)) playSound(name)
+  }, [round, soundOn, dealProgress])
+
   // 台數加倍：選完倍數後播放金色「×N」動畫
   const [burst, setBurst] = useState<Burst | null>(null)
   const { effect: myEffect } = useCosmetics()
@@ -265,6 +292,19 @@ export function TableScreen({
               籌碼 <strong>{formatChips(balance)}</strong>
             </DoubleMenu>
           )}
+          <button
+            type="button"
+            className="decor-button on-felt sound-button"
+            aria-pressed={soundOn}
+            onClick={toggleSound}
+            title={soundOn ? '關閉音效' : '開啟音效'}
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M11 5 6 9H3v6h3l5 4z" />
+              {soundOn ? <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" /> : <path d="m16 9 6 6M22 9l-6 6" />}
+            </svg>
+            <span className="decor-button-label">{soundOn ? '音效開' : '音效關'}</span>
+          </button>
           <DecorMenu onFelt />
           <AssistMenu settings={assist} update={updateAssist} />
         </div>

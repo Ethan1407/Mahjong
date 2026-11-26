@@ -145,7 +145,7 @@ export function ShopScreen({ onBack }: { onBack: () => void }) {
 
       <section aria-labelledby="shop-soon">
         <h2 id="shop-soon">即將推出</h2>
-        <p className="section-note">牌背花色、更多牌桌、胡牌音效……敬請期待。</p>
+        <p className="section-note">牌背花色、更多牌桌……敬請期待。</p>
       </section>
 
       {preview && (

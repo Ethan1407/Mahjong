@@ -8,6 +8,7 @@ import { ChipChart } from './ChipChart'
 import { formatDuration } from './format'
 import { DecorMenu } from './DecorMenu'
 import { ReplayScreen } from './ReplayScreen'
+import { CategoryBars, RateTrend } from './MistakeCharts'
 import { REPLAY_LIMIT, clearReplays, loadReplays, type SavedReplay } from '../replays'
 
 const LEVELS: StatLevel[] = ['easy', 'normal', 'hard']
@@ -285,6 +286,9 @@ function MistakeSection({ m }: { m: MistakeStats }) {
             </div>
           </div>
 
+          <h3>失誤率走勢</h3>
+          <RateTrend m={m} />
+
           <h3>最近 {recentCount} 局最常犯的錯誤</h3>
           {recentTop.length === 0 ? (
             <p className="section-note">最近 {recentCount} 局沒有失誤，繼續保持！</p>
@@ -300,6 +304,9 @@ function MistakeSection({ m }: { m: MistakeStats }) {
           )}
 
           <h3>各類型累計</h3>
+          <CategoryBars m={m} />
+          <details className="chart-table">
+            <summary>看數據表</summary>
           <table className="stat-table">
             <thead>
               <tr>
@@ -318,6 +325,7 @@ function MistakeSection({ m }: { m: MistakeStats }) {
               ))}
             </tbody>
           </table>
+          </details>
 
           <h3>當莊和不當莊</h3>
           <table className="stat-table">

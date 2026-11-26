@@ -119,3 +119,18 @@ describe('錯誤統計', () => {
     expect(s.recent).toEqual([])
   })
 })
+
+describe('失誤率走勢', () => {
+  it('由舊到新排列，算出每局失誤率和最近幾局的平均（以手數加權）', async () => {
+    const { trendPoints } = await import('../ui/MistakeCharts')
+    let s = emptyMistakeStats()
+    s = addHandReview(s, entry(0, { minor: 5, decisions: 10 })) // 50%
+    s = addHandReview(s, entry(1, { minor: 0, decisions: 10 })) // 0%
+    s = addHandReview(s, entry(2, { major: 2, decisions: 20 })) // 10%
+    const pts = trendPoints(s.recent, 2)
+    expect(pts.map((p) => p.e.hand)).toEqual([0, 1, 2])
+    expect(pts.map((p) => p.rate)).toEqual([0.5, 0, 0.1])
+    expect(pts[1].avg).toBeCloseTo(5 / 20)
+    expect(pts[2].avg).toBeCloseTo(2 / 30)
+  })
+})
