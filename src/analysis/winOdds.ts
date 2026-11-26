@@ -227,9 +227,13 @@ export function simulateWinOdds(view: PlayerView, rules: RuleConfig, tiles?: Til
     roundWind: view.roundWind,
   }
 
-  return candidates.map((discard, ci) => {
+  return candidates.map((discard) => {
     if (hand[discard] === 0) throw new Error(`手上沒有這張牌：${discard}`)
-    const rng = createRng(((opts.seed ?? 1) * 7919 + ci * 104729 + discard) >>> 0)
+    // 每種打法都用同一組亂數（common random numbers）：第 k 次模擬，每種打法碰到的牌山、
+    // 別人先胡的時機、對手會不會打出你要的牌都一樣，打法之間的差距才不會被隨機雜訊放大。
+    // 洗牌和過程中的隨機事件分開，而且過程的亂數每次模擬重新開始，免得用掉的次數不同就對不齊。
+    const seed = opts.seed ?? 1
+    const shuffleRng = createRng((seed * 7919) >>> 0)
     const start = [...hand]
     start[discard]--
     const pool = [...unknown]
@@ -240,7 +244,8 @@ export function simulateWinOdds(view: PlayerView, rules: RuleConfig, tiles?: Til
     let turnSum = 0
 
     for (let trial = 0; trial < trials; trial++) {
-      shuffleInPlace(pool, rng)
+      shuffleInPlace(pool, shuffleRng)
+      const rng = createRng((Math.imul(seed, 0x9e3779b1) ^ Math.imul(trial + 1, 0x85ebca6b)) >>> 0)
       const c = [...start]
       const melds: Meld[] = [...me.melds]
       let pos = oppHandTiles // 前面的牌是對手的暗手

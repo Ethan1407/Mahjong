@@ -3,7 +3,8 @@ import { applyAction, recordOf } from '../../game'
 import { stackedRound, tile } from '../../game/__tests__/helpers'
 import type { DangerLevel } from '../../ai'
 import type { DiscardAnalysis } from '../discardAnalysis'
-import { categorize, gradeDiscard, reviewRound, type Issue } from '../review'
+import { WIN_SAME, categorize, gradeDiscard, reviewRound, type Issue } from '../review'
+import type { WinOdds } from '../winOdds'
 import { parseTiles } from '../../engine'
 
 // 三家對手只拿筒子和字牌，不會干擾自己的萬子、條子
@@ -162,5 +163,58 @@ describe('錯誤類型', () => {
     const danger: Issue = { code: 'avoidable-danger', severity: 'major', text: '' }
     expect(categorize(hand, tile('4m'), tile('1z'), [eff, danger])).toEqual(['dangerous-discard', 'kept-honor'])
     expect(categorize(hand, tile('4m'), tile('1z'), [])).toEqual([])
+  })
+})
+
+/** 自訂的胡牌機率：只填分級會用到的欄位。 */
+const fakeOdds = (rates: Record<string, number>) =>
+  Object.entries(rates).map(([t, winRate]) => ({ tile: tile(t), winRate }) as WinOdds)
+
+describe('用胡牌機率分級', () => {
+  it('胡牌機率明顯下降：中失誤；下降很多：大失誤', () => {
+    const a = fakeAnalysis([{ tile: '1m' }, { tile: '2m' }, { tile: '3m' }])
+    const odds = fakeOdds({ '1m': 0.3, '2m': 0.22, '3m': 0.15 })
+    const mid = gradeDiscard(a, tile('2m'), odds)
+    expect(mid.severity).toBe('medium')
+    expect(mid.issues[0]).toMatchObject({ code: 'lower-win-rate' })
+    expect(mid.issues[0].text).toContain('少了 8 個百分點')
+    expect(gradeDiscard(a, tile('3m'), odds).severity).toBe('major')
+  })
+
+  it('差距在雜訊範圍內（不到 6 個百分點，或相對差不到 25%）不算失誤', () => {
+    const a = fakeAnalysis([{ tile: '1m' }, { tile: '2m' }])
+    expect(gradeDiscard(a, tile('2m'), fakeOdds({ '1m': 0.3, '2m': 0.25 })).issues).toEqual([])
+    // 少 6 個百分點，但相對只少 15%
+    expect(gradeDiscard(a, tile('2m'), fakeOdds({ '1m': 0.4, '2m': 0.34 })).issues).toEqual([])
+  })
+
+  it('牌效上的失誤，如果胡牌機率其實差不多，降成小失誤並註明', () => {
+    const a = fakeAnalysis([{ tile: '1m' }, { tile: '2m', shantenLoss: 1 }])
+    const g = gradeDiscard(a, tile('2m'), fakeOdds({ '1m': 0.2, '2m': 0.2 - WIN_SAME / 2 }))
+    expect(g.severity).toBe('minor')
+    expect(g.issues[0].code).toBe('shanten-back')
+    expect(g.issues[0].text).toContain('影響不大')
+    // 沒有模擬結果時維持大失誤
+    expect(gradeDiscard(a, tile('2m')).severity).toBe('major')
+  })
+
+  it('防守和照綜合建議打時不比較胡牌機率', () => {
+    const def = fakeAnalysis([
+      { tile: '1m', level: 'high', chance: 0.1 },
+      { tile: '2m', shantenLoss: 1, level: 'safe', chance: 0.005 },
+    ])
+    expect(gradeDiscard(def, tile('2m'), fakeOdds({ '1m': 0.4, '2m': 0.1 }))).toMatchObject({ severity: 'none', defensive: true })
+    const rec = fakeAnalysis([{ tile: '1m' }, { tile: '2m' }], { recommend: '2m' })
+    expect(gradeDiscard(rec, tile('2m'), fakeOdds({ '1m': 0.4, '2m': 0.1 })).severity).toBe('none')
+  })
+
+  it('完整復盤時每一手都附上胡牌機率，只模擬指定的步驟也可以', () => {
+    const s = stackedRound({ hands: [HAND, ...OTHERS], front: '1z 1z' })
+    const record = recordOf(applyAction(s, { type: 'discard', seat: 0, tile: tile('3s') }))
+    const full = reviewRound(record, 0, undefined, { odds: 'all' })
+    expect(full.decisions[0].odds?.length).toBe(full.decisions[0].analysis!.reports.length)
+    expect(reviewRound(record, 0).decisions[0].odds).toBeNull()
+    // 同一手、同樣的種子：只模擬這一步和全部模擬的結果一樣（畫面和伺服器才會一致）
+    expect(reviewRound(record, 0, undefined, { odds: [0] }).decisions[0].odds).toEqual(full.decisions[0].odds)
   })
 })

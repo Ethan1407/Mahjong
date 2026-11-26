@@ -16,7 +16,7 @@ function sampleRound(seed: number) {
 }
 const { record, states, review } = sampleRound(31)
 const mistake = review.decisions.find((d) => d.severity === 'major' && d.kind === 'discard')!
-const facts = factsFromRecord(record, mistake.stepIndex, 0, { trials: 100 })
+const facts = factsFromRecord(record, mistake.stepIndex, 0)
 
 describe('解說的事實', () => {
   it('包含你打的牌、等級、原因和比較表；你打的牌一定在比較表裡', () => {
@@ -54,6 +54,15 @@ describe('模板解說', () => {
     }
   })
 
+  it('含胡牌機率模擬的分級，模板解說也能通過檢查', () => {
+    const full = reviewRound(record, 0, undefined, { odds: 'all' })
+    for (const d of full.decisions) {
+      const f = buildFacts(d, states[d.stepIndex], 0)
+      const text = templateExplanation(f)
+      expect(checkExplanation(text, f), text).toMatchObject({ ok: true })
+    }
+  })
+
   it('失誤的解說會說出等級、原因和牌效最好的打法', () => {
     const text = templateExplanation(facts)
     expect(text).toContain('大失誤')
@@ -82,30 +91,29 @@ describe('解說檢查', () => {
 
 describe('AI 解說流程', () => {
   const body = { record, stepIndex: mistake.stepIndex }
-  const opts = { trials: 100 }
 
   it('AI 的解說通過檢查就採用', async () => {
     const good = `第 ${facts.turn} 巡你打${facts.played}，慢了一步。`
-    const r = await explainStep(body, async () => good, opts)
+    const r = await explainStep(body, async () => good)
     expect(r).toMatchObject({ source: 'ai', text: good })
   })
 
   it('AI 提到不存在的數字：改用模板解說', async () => {
-    const r = await explainStep(body, async () => '打這張的胡牌機率是 987%。', opts)
+    const r = await explainStep(body, async () => '打這張的胡牌機率是 987%。')
     expect(r.source).toBe('template')
     expect(r.check?.unknownNumbers).toEqual(['987'])
     expect(r.text).toBe(templateExplanation(r.facts))
   })
 
   it('AI 拒答、出錯或沒有設定：都改用模板解說', async () => {
-    expect((await explainStep(body, async () => null, opts)).source).toBe('template')
-    expect((await explainStep(body, async () => Promise.reject(new Error('boom')), opts)).note).toContain('暫時無法使用')
-    expect((await explainStep(body, null, opts)).note).toContain('沒有設定')
+    expect((await explainStep(body, async () => null)).source).toBe('template')
+    expect((await explainStep(body, async () => Promise.reject(new Error('boom')))).note).toContain('暫時無法使用')
+    expect((await explainStep(body, null)).note).toContain('沒有設定')
   })
 
   it('AI 收到的只有引擎算好的事實', async () => {
     let sent = ''
-    await explainStep(body, async (_s, user) => ((sent = user), 'x'), opts)
+    await explainStep(body, async (_s, user) => ((sent = user), 'x'))
     expect(sent).toContain('"severity": "major"')
     expect(sent).toContain(facts.issues[0])
   })

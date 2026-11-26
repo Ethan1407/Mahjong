@@ -4,11 +4,11 @@
  * 設計原則：打哪張最好一律由引擎算，LLM 只負責解釋。
  * 這份資料裡的每一個牌名和數字都來自引擎，解說寫完後會用 check.ts 檢查有沒有多出資料裡沒有的東西。
  */
-import { tileName, type RuleConfig } from '../engine'
-import { getView, replayRound, type RoundRecord, type RoundState, type Seat } from '../game'
+import { tileName } from '../engine'
+import { replayRound, type RoundRecord, type RoundState, type Seat } from '../game'
 import type { DangerLevel } from '../ai'
 import { CATEGORY_HINTS, CATEGORY_NAMES, SEVERITY_NAMES, reviewRound, type ReviewedDecision, type Severity } from '../analysis/review'
-import { simulateWinOdds, type WinOdds } from '../analysis/winOdds'
+import type { WinOdds } from '../analysis/winOdds'
 
 /** 比較表最多列幾種打法（你打的那張一定會列）。 */
 export const FACT_OPTIONS = 5
@@ -55,8 +55,9 @@ export interface ExplainFacts {
 
 const pct = (x: number) => Math.round(x * 100)
 
-/** 從復盤結果整理出事實。odds：胡牌機率的模擬結果（可省略）。 */
-export function buildFacts(d: ReviewedDecision, before: RoundState, seat: Seat, odds?: Map<number, WinOdds> | null): ExplainFacts {
+/** 從復盤結果整理出事實。胡牌機率優先用復盤時算好的（d.odds），沒有才用 fallbackOdds。 */
+export function buildFacts(d: ReviewedDecision, before: RoundState, seat: Seat, fallbackOdds?: Map<number, WinOdds> | null): ExplainFacts {
+  const odds = d.odds ? new Map(d.odds.map((o) => [o.tile, o])) : fallbackOdds
   const a = d.analysis
   const playedTile = d.action.type === 'discard' ? d.action.tile : null
   let options: OptionFact[] = []
@@ -96,18 +97,11 @@ export function buildFacts(d: ReviewedDecision, before: RoundState, seat: Seat, 
 }
 
 /** 伺服器用：牌譜 + 第幾步，自己重播、重算分析與胡牌機率，整理出事實（不相信前端送來的任何分析結果）。 */
-export function factsFromRecord(record: RoundRecord, stepIndex: number, seat: Seat, opts: { trials?: number } = {}): ExplainFacts {
+export function factsFromRecord(record: RoundRecord, stepIndex: number, seat: Seat): ExplainFacts {
   const states = replayRound(record)
-  const review = reviewRound(record, seat)
+  // 只模擬要解說的這一手；種子和畫面上的復盤相同，分級才會一致
+  const review = reviewRound(record, seat, undefined, { odds: [stepIndex] })
   const d = review.decisions.find((x) => x.stepIndex === stepIndex)
   if (!d) throw new Error(`第 ${stepIndex + 1} 步不是要檢查的決定`)
-  const before = states[stepIndex]
-  let odds: Map<number, WinOdds> | null = null
-  if (d.analysis) {
-    const tiles = d.analysis.reports.slice(0, FACT_OPTIONS).map((r) => r.tile)
-    if (d.action.type === 'discard' && !tiles.includes(d.action.tile)) tiles.push(d.action.tile)
-    const rules: RuleConfig = before.rules
-    odds = new Map(simulateWinOdds(getView(before, seat), rules, tiles, { trials: opts.trials ?? 600, seed: stepIndex + 1 }).map((o) => [o.tile, o]))
-  }
-  return buildFacts(d, before, seat, odds)
+  return buildFacts(d, states[stepIndex], seat)
 }

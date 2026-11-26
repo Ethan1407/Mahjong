@@ -54,11 +54,11 @@ export function parseExplainRequest(body: unknown): ExplainRequest {
   return { record: rec, stepIndex: stepIndex as number, seat: seat as number }
 }
 
-export async function explainStep(body: unknown, ask: AskLlm, opts: { trials?: number } = {}): Promise<ExplainResult & { facts: ExplainFacts }> {
+export async function explainStep(body: unknown, ask: AskLlm): Promise<ExplainResult & { facts: ExplainFacts }> {
   const req = parseExplainRequest(body)
   let facts: ExplainFacts
   try {
-    facts = factsFromRecord(req.record, req.stepIndex, req.seat, opts)
+    facts = factsFromRecord(req.record, req.stepIndex, req.seat)
   } catch (e) {
     throw new ExplainInputError((e as Error).message)
   }

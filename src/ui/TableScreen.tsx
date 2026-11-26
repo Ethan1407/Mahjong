@@ -18,6 +18,7 @@ import {
 import { reviewRound } from '../analysis/review'
 import { recordHandReview, summarizeReview } from '../mistakeStats'
 import { saveReplay } from '../replays'
+import { reviewInBackground } from './useRoundReview'
 import { ReplayScreen } from './ReplayScreen'
 import { decide, type BotLevel } from '../ai'
 import { analyzeTurn } from '../analysis/discardAnalysis'
@@ -148,14 +149,18 @@ export function TableScreen({
     else if (result.discarder === null) outcome = { ...base, kind: 'tsumoAgainst' }
     else outcome = { ...base, kind: 'otherWin' }
     recordHandOutcome(outcome)
-    // 錯誤統計：用牌譜復盤你這一局的每一手（延後一點再做，不卡住結算畫面；復盤出錯也不影響對局）
+    // 錯誤統計：用牌譜復盤你這一局的每一手（復盤出錯也不影響對局）
     const record = recordOf(round)
     const meta = { match: seed, hand: match.handNumber, dealer: round.config.dealer === HUMAN }
     const roundLabel = roundName(match.roundWind, match.dealerChanges)
     const resultText = describeResult(result, seatName)
-    setTimeout(() => {
-      try {
-        const review = reviewRound(record, HUMAN, seatName)
+    // 含胡牌機率模擬的完整復盤在背景執行緒做（大約一兩秒），算完才記進錯誤統計
+    reviewInBackground(record)
+      .catch((e) => {
+        console.error('胡牌機率模擬失敗，改用快速分級', e)
+        return reviewRound(record, HUMAN, seatName)
+      })
+      .then((review) => {
         recordHandReview(summarizeReview(review, meta))
         // 存牌譜，個人中心可以再打開來復盤
         saveReplay({
@@ -167,10 +172,8 @@ export function TableScreen({
           counts: review.counts,
           record,
         })
-      } catch (e) {
-        console.error('復盤失敗', e)
-      }
-    }, 0)
+      })
+      .catch((e) => console.error('復盤失敗', e))
     // 只在這一局有結果時記一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result])

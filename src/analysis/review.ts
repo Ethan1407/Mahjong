@@ -4,9 +4,10 @@
  * 只用那位玩家「當時」看得到的資訊（PlayerView）判斷，不會用事後才知道的牌來挑錯。
  *
  * 分級（見 gradeDiscard）：
- *   大失誤：該胡沒胡、向聽數倒退、明明有安全牌卻打危險牌
- *   中失誤：有效進張少很多（MEDIUM_LOSS 張以上）
+ *   大失誤：該胡沒胡、向聽數倒退、明明有安全牌卻打危險牌、模擬胡牌機率少 WIN_DROP_MAJOR 以上
+ *   中失誤：有效進張少很多（MEDIUM_LOSS 張以上）、模擬胡牌機率明顯下降（WIN_DROP_MEDIUM 以上）
  *   小失誤：有效進張少一點（1 到 MEDIUM_LOSS − 1 張）
+ * 有胡牌機率的模擬結果時，牌效上的失誤如果胡牌機率其實差不多（不到 WIN_SAME），降成小失誤。
  * 打的牌和綜合建議一樣就不算失誤；對手有威脅時改打安全牌（防守）也不算牌效失誤。
  *
  * 目前只檢查打牌與放過胡牌；吃碰槓的判斷之後再加。
@@ -15,6 +16,9 @@ import { isHonor, tileName, toCounts, type Tile } from '../engine'
 import { getView, legalActions, replayRound, type Action, type RoundRecord, type Seat } from '../game'
 import type { DangerLevel } from '../ai'
 import { analyzeTurn, type DiscardAnalysis, type DiscardReport } from './discardAnalysis'
+import { simulateWinOdds, type WinOdds } from './winOdds'
+import type { RuleConfig } from '../engine'
+import type { PlayerView } from '../game'
 
 export type Severity = 'none' | 'minor' | 'medium' | 'major'
 
@@ -31,6 +35,16 @@ const DANGER_RANK: Record<DangerLevel, number> = { safe: 0, low: 1, mid: 2, high
 /** 有效進張少這麼多張以上算中失誤，少於這個數算小失誤。 */
 export const MEDIUM_LOSS = 4
 
+/**
+ * 胡牌機率的門檻（百分點，以小數表示）。每種打法模擬約 400 次時，兩種打法的差距大約有 ±2 個百分點的雜訊，
+ * 所以要少 6 個百分點（約 3 倍雜訊）、而且相對少 WIN_DROP_RELATIVE 以上，才算「明顯下降」。
+ */
+export const WIN_DROP_MEDIUM = 0.06
+export const WIN_DROP_MAJOR = 0.12
+export const WIN_DROP_RELATIVE = 0.25
+/** 牌效上的失誤，如果胡牌機率只差這麼多以內，算影響不大。 */
+export const WIN_SAME = 0.02
+
 export type IssueCode =
   /** 可以自摸或胡別人的牌，卻沒有胡。 */
   | 'missed-win'
@@ -40,6 +54,8 @@ export type IssueCode =
   | 'avoidable-danger'
   /** 向聽數一樣，但有效進張比最好的打法少。 */
   | 'fewer-tiles'
+  /** 模擬的胡牌機率比最好的打法明顯低。 */
+  | 'lower-win-rate'
 
 export interface Issue {
   code: IssueCode
@@ -57,8 +73,10 @@ export interface DiscardGrade {
 const worst = (issues: Issue[]): Severity =>
   issues.reduce<Severity>((s, i) => (SEVERITY_RANK[i.severity] > SEVERITY_RANK[s] ? i.severity : s), 'none')
 
-/** 這張牌打得好不好（analysis 是打牌前的分析）。 */
-export function gradeDiscard(analysis: DiscardAnalysis, played: Tile): DiscardGrade {
+const pctInt = (x: number) => Math.round(x * 100)
+
+/** 這張牌打得好不好（analysis 是打牌前的分析；odds 是各種打法的胡牌機率模擬，可省略）。 */
+export function gradeDiscard(analysis: DiscardAnalysis, played: Tile, odds?: readonly WinOdds[] | null): DiscardGrade {
   const r = analysis.reports.find((x) => x.tile === played)
   if (!r) throw new Error(`手上沒有這張牌：${tileName(played)}`)
   if (played === analysis.recommendation.tile) return { severity: 'none', issues: [], defensive: false }
@@ -96,7 +114,39 @@ export function gradeDiscard(analysis: DiscardAnalysis, played: Tile): DiscardGr
     }
   }
 
+  // 胡牌機率：防守時本來就會比較慢，不比較
+  const mine = odds?.find((o) => o.tile === played)
+  if (odds && mine && !defensive) {
+    const top = odds.reduce((a, b) => (b.winRate > a.winRate ? b : a))
+    const drop = top.winRate - mine.winRate
+    const efficiency = issues.findIndex((i) => i.code === 'shanten-back' || i.code === 'fewer-tiles')
+    if (efficiency >= 0 && drop < WIN_SAME) {
+      const i = issues[efficiency]
+      issues[efficiency] = {
+        ...i,
+        severity: 'minor',
+        text: `${i.text}；不過模擬胡牌機率差不多（${pctInt(mine.winRate)}% 對 ${pctInt(top.winRate)}%），影響不大`,
+      }
+    } else if (top.tile !== played && drop >= WIN_DROP_MEDIUM && drop >= top.winRate * WIN_DROP_RELATIVE) {
+      issues.push({
+        code: 'lower-win-rate',
+        severity: drop >= WIN_DROP_MAJOR ? 'major' : 'medium',
+        text: `模擬胡牌機率：打${tileName(played)}約 ${pctInt(mine.winRate)}%，打${tileName(top.tile)}約 ${pctInt(top.winRate)}%，少了 ${pctInt(top.winRate) - pctInt(mine.winRate)} 個百分點`,
+      })
+    }
+  }
+
   return { severity: worst(issues), issues, defensive }
+}
+
+/** 復盤時每一手模擬的總次數（所有打法加起來）；每種打法 300 到 1000 次。 */
+export const REVIEW_ODDS_BUDGET = 6000
+export const reviewTrials = (kinds: number) => Math.max(300, Math.min(1000, Math.floor(REVIEW_ODDS_BUDGET / Math.max(1, kinds))))
+
+/** 一手牌所有打法的胡牌機率。種子用步驟編號，畫面和伺服器算出來的結果才會一樣。 */
+export function reviewOdds(view: PlayerView, rules: RuleConfig, analysis: DiscardAnalysis, stepIndex: number): WinOdds[] {
+  const tiles = analysis.reports.map((r) => r.tile)
+  return simulateWinOdds(view, rules, tiles, { trials: reviewTrials(tiles.length), seed: stepIndex + 1 })
 }
 
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`
@@ -182,6 +232,8 @@ export interface ReviewedDecision {
   analysis: DiscardAnalysis | null
   /** 實際打出的那張牌的報告（放過胡牌時為 null）。 */
   played: DiscardReport | null
+  /** 每種打法的胡牌機率模擬（沒有模擬時為 null）。 */
+  odds: WinOdds[] | null
 }
 
 export interface RoundReview {
@@ -193,12 +245,22 @@ export interface RoundReview {
 
 const REL_NAMES = ['你', '下家', '對家', '上家']
 
+export interface ReviewOptions {
+  /**
+   * 要不要用胡牌機率的模擬來分級：'all' 每一手都模擬（比較慢，畫面上在 Web Worker 跑）；
+   * 步驟編號的陣列只模擬那幾手（伺服器解說某一手時用）；省略就不模擬。
+   */
+  odds?: 'all' | readonly number[]
+}
+
 /** 重播牌譜，逐手檢查 seat 的決定。 */
 export function reviewRound(
   record: RoundRecord,
   seat: Seat,
   seatName: (s: Seat) => string = (s) => REL_NAMES[(s - seat + 4) % 4],
+  opts: ReviewOptions = {},
 ): RoundReview {
+  const wantOdds = (i: number) => opts.odds === 'all' || (Array.isArray(opts.odds) && opts.odds.includes(i))
   const states = replayRound(record)
   const decisions: ReviewedDecision[] = []
 
@@ -222,6 +284,7 @@ export function reviewRound(
         defensive: false,
         analysis: null,
         played: null,
+        odds: null,
       })
       return
     }
@@ -229,10 +292,12 @@ export function reviewRound(
 
     const view = getView(before, seat)
     const analysis = analyzeTurn(view, before.rules, seatName)!
-    const grade = gradeDiscard(analysis, action.tile)
+    const canTsumo = couldWin?.type === 'tsumo'
+    const odds = !canTsumo && wantOdds(i) ? reviewOdds(view, before.rules, analysis, i) : null
+    const grade = gradeDiscard(analysis, action.tile, odds)
     // 已經自摸了還打牌：錯的是沒有胡，打完之後牌效變差只是結果，不另外算
     const issues: Issue[] =
-      couldWin?.type === 'tsumo'
+      canTsumo
         ? [{ code: 'missed-win', severity: 'major', text: `已經自摸了，卻把${tileName(action.tile)}打出去` }]
         : grade.issues
     decisions.push({
@@ -246,6 +311,7 @@ export function reviewRound(
       defensive: grade.defensive,
       analysis,
       played: analysis.reports.find((r) => r.tile === action.tile)!,
+      odds,
     })
   })
 
