@@ -6,12 +6,13 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { WIND_NAMES, tileName, type Tile as TileId } from '../engine'
-import { replayRound, seatWindOf, type RoundRecord, type RoundState, type Seat } from '../game'
+import { getView, replayRound, seatWindOf, type RoundRecord, type RoundState, type Seat } from '../game'
 import type { DangerLevel } from '../ai'
 import { buildFrames, type ReplayFrame } from '../analysis/replayFrames'
 import { CATEGORY_HINTS, CATEGORY_NAMES, SEVERITY_NAMES, reviewRound, type ReviewedDecision } from '../analysis/review'
 import type { DiscardAnalysis } from '../analysis/discardAnalysis'
 import { Tile, TileRow } from './Tile'
+import { useWinOdds } from './useWinOdds'
 import { HUMAN, seatName } from './useGame'
 import './table.css'
 import './replay.css'
@@ -128,7 +129,7 @@ export function ReplayScreen({ record, title, onClose }: { record: RoundRecord; 
         <div className="replay-body">
           <Board state={state} frame={frame} showHands={showHands} />
           {frame.decision ? (
-            <DecisionPanel d={frame.decision} />
+            <DecisionPanel d={frame.decision} state={state} />
           ) : (
             <aside className="replay-panel muted">
               {frame.step ? '這一步不是你的決定。用「下一個失誤」或時間軸跳到你打牌的地方。' : '這一局結束了。'}
@@ -272,9 +273,16 @@ function SeatRow({
 }
 
 /** 你這一手的檢查結果與分析。 */
-function DecisionPanel({ d }: { d: ReviewedDecision }) {
+function DecisionPanel({ d, state }: { d: ReviewedDecision; state: RoundState }) {
   const [all, setAll] = useState(false)
   const a = d.analysis
+  // 胡牌機率：用你當時的視角模擬
+  const view = useMemo(() => (a ? getView(state, HUMAN) : null), [a, state])
+  const tiles = useMemo(() => a?.reports.map((r) => r.tile) ?? null, [a])
+  const odds = useWinOdds(view, state.rules, tiles)
+  const topRate = odds ? Math.max(...[...odds.values()].map((o) => o.winRate)) : null
+  const playedOdds = d.action.type === 'discard' ? odds?.get(d.action.tile) : undefined
+  const bestOdds = odds ? [...odds.values()].reduce((x, y) => (y.winRate > x.winRate ? y : x)) : undefined
   return (
     <aside className="replay-panel">
       <div className="replay-panel-head">
@@ -310,12 +318,23 @@ function DecisionPanel({ d }: { d: ReviewedDecision }) {
             綜合建議：{a.recommendation.tile !== null ? `打${tileName(a.recommendation.tile)}，` : ''}
             {a.recommendation.reason}
           </p>
+          <p className="replay-odds">
+            {!odds
+              ? '胡牌機率模擬中…'
+              : playedOdds && bestOdds
+                ? bestOdds.tile !== playedOdds.tile && bestOdds.winRate - playedOdds.winRate >= 0.03
+                  ? `模擬胡牌機率：你打的${tileName(playedOdds.tile)}約 ${Math.round(playedOdds.winRate * 100)}%，打${tileName(bestOdds.tile)}約 ${Math.round(bestOdds.winRate * 100)}%。`
+                  : `模擬胡牌機率：你打的${tileName(playedOdds.tile)}約 ${Math.round(playedOdds.winRate * 100)}%，和最好的打法差不多。`
+                : null}
+            <span className="stat-note">　（用你當時看得到的資訊，把看不到的牌隨機模擬 {bestOdds?.trials ?? '…'} 次，含吃碰和別人先胡，適合拿來比較打法）</span>
+          </p>
           <table className="stat-table replay-compare">
             <thead>
               <tr>
                 <th>打</th>
                 <th>打完</th>
                 <th>進張</th>
+                <th>胡牌率</th>
                 <th>放槍風險</th>
               </tr>
             </thead>
@@ -334,6 +353,9 @@ function DecisionPanel({ d }: { d: ReviewedDecision }) {
                     </td>
                     <td>{SHANTEN_TEXT(r.shanten)}</td>
                     <td>{r.effectiveCount} 張</td>
+                    <td className={odds && odds.get(r.tile)?.winRate === topRate ? 'odds-top' : undefined}>
+                      {odds ? `${Math.round((odds.get(r.tile)?.winRate ?? 0) * 100)}%` : '…'}
+                    </td>
                     <td>
                       <span className={`risk-text ${r.danger.level}`}>{RISK_TEXT[r.danger.level]}</span>
                     </td>

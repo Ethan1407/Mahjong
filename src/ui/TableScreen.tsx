@@ -22,6 +22,7 @@ import { ReplayScreen } from './ReplayScreen'
 import { decide, type BotLevel } from '../ai'
 import { analyzeTurn } from '../analysis/discardAnalysis'
 import { DiscardHint } from './DiscardHint'
+import { useWinOdds } from './useWinOdds'
 import { analyzeTenpai } from '../analysis/tenpaiAnalysis'
 import { TenpaiHint } from './TenpaiHint'
 import { TIER_LABEL, explainTai, taiTier } from '../analysis/taiGlossary'
@@ -736,6 +737,9 @@ function PlayerArea({
     () => (showHint && canDiscard ? analyzeTurn(view, rules, seatName) : null),
     [showHint, canDiscard, view, rules],
   )
+  // 胡牌機率（蒙地卡羅模擬，在背景執行緒算，算好才顯示）
+  const oddsTiles = useMemo(() => analysis?.reports.map((r) => r.tile) ?? null, [analysis])
+  const odds = useWinOdds(analysis ? view : null, rules, oddsTiles)
   const pickTile = (t: TileId) => {
     const idx = shown.lastIndexOf(t)
     if (idx >= 0) setSelIdx(idx)
@@ -782,7 +786,7 @@ function PlayerArea({
       )}
       <div className="hand-wrap">
         {/* 最佳出牌提示：浮在手牌上方，不會把手牌推動 */}
-        {analysis && selected !== null && <DiscardHint analysis={analysis} tile={selected} onPick={pickTile} />}
+        {analysis && selected !== null && <DiscardHint analysis={analysis} odds={odds} tile={selected} onPick={pickTile} />}
         {tenpai && selected === null && <TenpaiHint analysis={tenpai} onPick={pickTile} />}
         {!dealing && view.phase !== 'discard' && <ClaimChoices view={view} act={act} />}
         <div className="my-hand">

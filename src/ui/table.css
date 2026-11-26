@@ -589,6 +589,15 @@
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
+/* 胡牌機率最高的那一格 */
+.compare-table .odds-top {
+  color: var(--gold);
+  font-weight: 700;
+}
+.hint-odds-note {
+  display: block;
+  font-size: 0.75rem;
+}
 .compare-table {
   width: 100%;
   border-collapse: collapse;

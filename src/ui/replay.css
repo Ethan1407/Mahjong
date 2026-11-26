@@ -185,7 +185,7 @@
 
 .replay-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 420px);
   gap: 16px;
   align-items: start;
 }
@@ -279,8 +279,13 @@
   font-size: 0.9rem;
   color: var(--muted);
 }
+.replay-compare {
+  font-size: 0.88rem;
+}
+.replay-compare th,
 .replay-compare td {
-  padding: 4px 8px;
+  padding: 4px 6px;
+  white-space: nowrap;
 }
 .replay-tile-cell {
   display: inline-flex;
@@ -346,4 +351,13 @@
   color: var(--accent-text);
   cursor: pointer;
   font-weight: 600;
+}
+
+/* 胡牌機率最高的那一格 */
+.replay .odds-top {
+  color: var(--accent);
+  font-weight: 700;
+}
+.replay-odds {
+  font-size: 0.9rem;
 }

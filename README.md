@@ -15,6 +15,7 @@ npm install
 npm run dev        # 本機開發伺服器
 npm test           # 執行單元測試
 npm run simulate   # 讓機器人自動打完整將，比較各難度的勝率（-- --bots hard,normal,easy,easy；-- --show 看一局過程與理由）
+npm run calibrate  # 校準胡牌機率模擬：和機器人對局的實際結果比較（-- 400 0.5 指定局數與參數）
 npm run build      # 建置到 dist/
 ```
 
@@ -38,7 +39,7 @@ src/
     record.ts      牌譜：記錄每一步決定，可以完整重播一局（存成 JSON）
   replays.ts       最近 20 局的牌譜（個人中心可以打開來復盤）
   mistakeStats.ts  錯誤統計：每局結束自動復盤，累計各類型失誤（最近 20 局、當莊與否），顯示在個人中心
-  analysis/        打牌分析（discardAnalysis.ts：每張牌的效率、機會成本、放槍風險、他人需求）、聽牌提示（tenpaiAnalysis.ts）、對局復盤、失誤分級與錯誤類型（review.ts）、復盤畫面的逐手格（replayFrames.ts）、台數提示與台型說明（taiGlossary.ts）
+  analysis/        打牌分析（discardAnalysis.ts：每張牌的效率、機會成本、放槍風險、他人需求）、聽牌提示（tenpaiAnalysis.ts）、對局復盤、失誤分級與錯誤類型（review.ts）、復盤畫面的逐手格（replayFrames.ts）、蒙地卡羅胡牌機率（winOdds.ts，畫面上在 Web Worker 執行）、台數提示與台型說明（taiGlossary.ts）
   engine/          規則引擎（純 TypeScript，不依賴畫面）
     tiles.ts       牌的定義與工具
     rng.ts         可指定種子的亂數（重播、復盤用）
@@ -48,6 +49,7 @@ src/
     __tests__/     單元測試
 docs/RULES.md      規則規格（程式以此為準）
 scripts/simulate.ts  命令列模擬器
+scripts/calibrateWinOdds.ts  胡牌機率模擬的校準
 ```
 
 ## 開發階段

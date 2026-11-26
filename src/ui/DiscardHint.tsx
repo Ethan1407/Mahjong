@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { tileName, type Tile as TileId } from '../engine'
 import type { DangerLevel } from '../ai'
 import { verdictOf, type DiscardAnalysis, type DiscardReport } from '../analysis/discardAnalysis'
+import type { WinOdds } from '../analysis/winOdds'
 import { Tile, TileRow } from './Tile'
 import { seatName } from './useGame'
 
@@ -13,7 +14,18 @@ const RISK_TEXT: Record<DangerLevel, string> = { safe: '很低', low: '低', mid
 const pct = (x: number) => (x < 0.01 ? '不到 1%' : `約 ${Math.round(x * 100)}%`)
 const SHANTEN_TEXT = (n: number) => (n <= 0 ? (n < 0 ? '胡牌' : '聽牌') : `${n} 向聽`)
 
-export function DiscardHint({ analysis, tile, onPick }: { analysis: DiscardAnalysis; tile: TileId; onPick: (t: TileId) => void }) {
+export function DiscardHint({
+  analysis,
+  odds,
+  tile,
+  onPick,
+}: {
+  analysis: DiscardAnalysis
+  /** 胡牌機率的模擬結果；還在算時為 null。 */
+  odds: Map<TileId, WinOdds> | null
+  tile: TileId
+  onPick: (t: TileId) => void
+}) {
   const [showAll, setShowAll] = useState(false)
   const r = analysis.reports.find((x) => x.tile === tile)
   if (!r) return null
@@ -41,6 +53,11 @@ export function DiscardHint({ analysis, tile, onPick }: { analysis: DiscardAnaly
               <TileRow tiles={r.effective} size="xs" />
             </span>
           )}
+        </dd>
+
+        <dt>胡牌機率</dt>
+        <dd>
+          <OddsText odds={odds} tile={tile} />
         </dd>
 
         <dt>機會成本</dt>
@@ -77,7 +94,7 @@ export function DiscardHint({ analysis, tile, onPick }: { analysis: DiscardAnaly
       <button type="button" className="link-button hint-toggle" onClick={() => setShowAll((v) => !v)} aria-expanded={showAll}>
         {showAll ? '收起比較表 ▲' : `比較所有打法（${analysis.reports.length} 種）▼`}
       </button>
-      {showAll && <CompareTable analysis={analysis} selected={tile} onPick={onPick} />}
+      {showAll && <CompareTable analysis={analysis} odds={odds} selected={tile} onPick={onPick} />}
 
       <div className="hint-note">放槍風險和他人需求只根據大家打出的牌和吃碰推測，不看別人的手牌。</div>
     </div>
@@ -130,7 +147,18 @@ function RiskDetail({ r, analysis }: { r: DiscardReport; analysis: DiscardAnalys
 }
 
 /** 所有打法的比較表：點一列就改選那張牌。 */
-function CompareTable({ analysis, selected, onPick }: { analysis: DiscardAnalysis; selected: TileId; onPick: (t: TileId) => void }) {
+function CompareTable({
+  analysis,
+  odds,
+  selected,
+  onPick,
+}: {
+  analysis: DiscardAnalysis
+  odds: Map<TileId, WinOdds> | null
+  selected: TileId
+  onPick: (t: TileId) => void
+}) {
+  const topRate = odds ? Math.max(...[...odds.values()].map((o) => o.winRate)) : null
   return (
     <div className="compare-wrap">
       <table className="compare-table">
@@ -139,6 +167,7 @@ function CompareTable({ analysis, selected, onPick }: { analysis: DiscardAnalysi
             <th>打</th>
             <th>向聽</th>
             <th>進張</th>
+            <th>胡牌率</th>
             <th>放槍</th>
             <th>有人要</th>
             <th>拆台</th>
@@ -157,6 +186,7 @@ function CompareTable({ analysis, selected, onPick }: { analysis: DiscardAnalysi
               </td>
               <td>{SHANTEN_TEXT(r.shanten)}</td>
               <td>{r.effectiveCount}</td>
+              <td className={odds && odds.get(r.tile)?.winRate === topRate ? 'odds-top' : undefined}>{odds ? oddsPct(odds.get(r.tile)) : '…'}</td>
               <td>
                 <span className={`risk-dot ${r.danger.level}`} />
                 {pct(r.danger.chance)}
@@ -168,5 +198,25 @@ function CompareTable({ analysis, selected, onPick }: { analysis: DiscardAnalysi
         </tbody>
       </table>
     </div>
+  )
+}
+
+const oddsPct = (o: WinOdds | undefined) => (o ? `${Math.round(o.winRate * 100)}%` : '—')
+
+/** 胡牌機率的一句話。 */
+function OddsText({ odds, tile }: { odds: Map<TileId, WinOdds> | null; tile: TileId }) {
+  if (!odds) return <span className="hint-muted">模擬中…</span>
+  const o = odds.get(tile)
+  if (!o) return <span className="hint-muted">—</span>
+  const best = [...odds.values()].reduce((a, b) => (b.winRate > a.winRate ? b : a))
+  return (
+    <>
+      約 {Math.round(o.winRate * 100)}%（自摸 {Math.round(o.tsumoRate * 100)}%）
+      {o.avgTai !== null && `，胡了平均 ${o.avgTai.toFixed(1)} 台`}
+      {best.tile !== tile && best.winRate - o.winRate >= 0.03 && (
+        <span className="hint-muted">；打 {tileName(best.tile)} 約 {Math.round(best.winRate * 100)}%</span>
+      )}
+      <span className="hint-muted hint-odds-note">　把看不到的牌隨機模擬 {o.trials} 次（含吃碰、別人先胡），適合拿來比較打法</span>
+    </>
   )
 }
