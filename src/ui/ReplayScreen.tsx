@@ -13,6 +13,7 @@ import { CATEGORY_HINTS, CATEGORY_NAMES, SEVERITY_NAMES, reviewRound, type Revie
 import type { DiscardAnalysis } from '../analysis/discardAnalysis'
 import { Tile, TileRow } from './Tile'
 import { useWinOdds } from './useWinOdds'
+import { ExplainBox } from './ExplainBox'
 import { HUMAN, seatName } from './useGame'
 import './table.css'
 import './replay.css'
@@ -129,7 +130,7 @@ export function ReplayScreen({ record, title, onClose }: { record: RoundRecord; 
         <div className="replay-body">
           <Board state={state} frame={frame} showHands={showHands} />
           {frame.decision ? (
-            <DecisionPanel d={frame.decision} state={state} />
+            <DecisionPanel d={frame.decision} state={state} record={record} />
           ) : (
             <aside className="replay-panel muted">
               {frame.step ? '這一步不是你的決定。用「下一個失誤」或時間軸跳到你打牌的地方。' : '這一局結束了。'}
@@ -273,7 +274,7 @@ function SeatRow({
 }
 
 /** 你這一手的檢查結果與分析。 */
-function DecisionPanel({ d, state }: { d: ReviewedDecision; state: RoundState }) {
+function DecisionPanel({ d, state, record }: { d: ReviewedDecision; state: RoundState; record: RoundRecord }) {
   const [all, setAll] = useState(false)
   const a = d.analysis
   // 胡牌機率：用你當時的視角模擬
@@ -311,6 +312,8 @@ function DecisionPanel({ d, state }: { d: ReviewedDecision; state: RoundState })
           ))}
         </ul>
       )}
+
+      <ExplainBox key={d.stepIndex} record={record} decision={d} state={state} odds={odds} />
 
       {a && (
         <>

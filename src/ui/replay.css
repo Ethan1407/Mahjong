@@ -361,3 +361,35 @@
 .replay-odds {
   font-size: 0.9rem;
 }
+
+/* 解說 */
+.explain {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+.replay .explain-title {
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+}
+.replay-panel .explain-text {
+  margin: 0;
+  line-height: 1.7;
+}
+.replay-panel .explain-source {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.replay .explain-ask {
+  margin-top: 8px;
+  border-color: var(--accent) !important;
+  color: var(--accent);
+  font-weight: 600;
+}
+.replay-panel .explain-error {
+  margin: 6px 0 0;
+  font-size: 0.85rem;
+  color: var(--sev-major);
+}
