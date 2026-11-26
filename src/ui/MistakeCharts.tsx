@@ -6,6 +6,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CATEGORY_HINTS, CATEGORY_NAMES, MISTAKE_CATEGORIES } from '../analysis/review'
+import { StatTable } from './StatTable'
 import { mistakesOf, type HandReviewEntry, type MistakeStats } from '../mistakeStats'
 
 /** 走勢圖的移動平均取幾局。 */
@@ -167,31 +168,16 @@ export function RateTrend({ m }: { m: MistakeStats }) {
       )}
       <details className="chart-table">
         <summary>看數據表（最近 20 局）</summary>
-        <table className="stat-table">
-          <thead>
-            <tr>
-              <th>時間</th>
-              <th>檢查手數</th>
-              <th>失誤</th>
-              <th>這一局</th>
-              <th>近 {TREND_WINDOW} 局平均</th>
-            </tr>
-          </thead>
-          <tbody>
-            {pts
-              .slice(-20)
-              .reverse()
-              .map((p) => (
-                <tr key={`${p.e.match}:${p.e.hand}`}>
-                  <td>{dateText(p.e.at)}</td>
-                  <td>{p.e.decisions}</td>
-                  <td>{mistakesOf(p.e.bySeverity)}</td>
-                  <td>{pctText(p.rate)}</td>
-                  <td>{pctText(p.avg)}</td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
+        <StatTable
+          columns={['時間', '檢查手數', '失誤', '這一局', `近 ${TREND_WINDOW} 局平均`]}
+          rows={pts
+            .slice(-20)
+            .reverse()
+            .map((p) => ({
+              key: `${p.e.match}:${p.e.hand}`,
+              cells: [dateText(p.e.at), p.e.decisions, mistakesOf(p.e.bySeverity), pctText(p.rate), pctText(p.avg)],
+            }))}
+        />
       </details>
     </div>
   )

@@ -9,6 +9,7 @@ import { formatDuration } from './format'
 import { DecorMenu } from './DecorMenu'
 import { ReplayScreen } from './ReplayScreen'
 import { CategoryBars, RateTrend } from './MistakeCharts'
+import { StatTable } from './StatTable'
 import { REPLAY_LIMIT, clearReplays, loadReplays, type SavedReplay } from '../replays'
 
 const LEVELS: StatLevel[] = ['easy', 'normal', 'hard']
@@ -135,37 +136,25 @@ export function ProfileScreen({ onBack }: { onBack: () => void }) {
       <section aria-labelledby="level-title">
         <h2 id="level-title">各難度戰績</h2>
         <p className="section-note">籌碼輸贏只算有賭注的對局（含中途離開扣的入場費）；免費入場的輸贏另外記成分數。</p>
-        <table className="stat-table">
-          <thead>
-            <tr>
-              <th>難度</th>
-              <th>局數</th>
-              <th>胡牌</th>
-              <th>勝率</th>
-              <th>放槍</th>
-              <th>放槍率</th>
-              <th>籌碼輸贏</th>
-              <th>免費場分數</th>
-            </tr>
-          </thead>
-          <tbody>
-            {LEVELS.map((lv) => {
-              const d = s.byLevel[lv]
-              return (
-                <tr key={lv}>
-                  <td>{DIFFICULTIES.find((x) => x.id === lv)?.name ?? lv}</td>
-                  <td>{d.hands}</td>
-                  <td>{d.wins}</td>
-                  <td>{percent(d.wins, d.hands)}</td>
-                  <td>{d.dealIns}</td>
-                  <td>{percent(d.dealIns, d.hands)}</td>
-                  <td className={moneyClass(d.net ?? 0)}>{formatMoney(d.net ?? 0)}</td>
-                  <td className={moneyClass(d.freeNet ?? 0)}>{formatMoney(d.freeNet ?? 0)} 分</td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+        <StatTable
+          columns={['難度', '局數', '胡牌', '勝率', '放槍', '放槍率', '籌碼輸贏', '免費場分數']}
+          rows={LEVELS.map((lv) => {
+            const d = s.byLevel[lv]
+            return {
+              key: lv,
+              cells: [
+                DIFFICULTIES.find((x) => x.id === lv)?.name ?? lv,
+                d.hands,
+                d.wins,
+                percent(d.wins, d.hands),
+                d.dealIns,
+                percent(d.dealIns, d.hands),
+                { content: formatMoney(d.net ?? 0), className: moneyClass(d.net ?? 0) },
+                { content: `${formatMoney(d.freeNet ?? 0)} 分`, className: moneyClass(d.freeNet ?? 0) },
+              ],
+            }
+          })}
+        />
       </section>
 
       <section aria-labelledby="time-title">
@@ -212,32 +201,23 @@ function StakeTable({ byStake }: { byStake: ReturnType<typeof loadStats>['byStak
       .map(([k, d]) => ({ key: k, label: d.label, d })),
   ]
   return (
-    <table className="stat-table">
-      <thead>
-        <tr>
-          <th>入場</th>
-          <th>場數</th>
-          <th>局數</th>
-          <th>胡牌</th>
-          <th>勝率</th>
-          <th>輸贏</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map(({ key, label, d }) => (
-          <tr key={key}>
-            <td>{label}</td>
-            <td>{d?.matches ?? 0} 場</td>
-            <td>{d?.hands ?? 0}</td>
-            <td>{d?.wins ?? 0}</td>
-            <td>{percent(d?.wins ?? 0, d?.hands ?? 0)}</td>
-            <td className={d ? moneyClass(d.net) : undefined}>
-              {d ? (key === 'free' ? `${formatMoney(d.net)} 分` : formatMoney(d.net)) : '—'}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <StatTable
+      columns={['入場', '場數', '局數', '胡牌', '勝率', '輸贏']}
+      rows={rows.map(({ key, label, d }) => ({
+        key,
+        cells: [
+          label,
+          `${d?.matches ?? 0} 場`,
+          d?.hands ?? 0,
+          d?.wins ?? 0,
+          percent(d?.wins ?? 0, d?.hands ?? 0),
+          {
+            content: d ? (key === 'free' ? `${formatMoney(d.net)} 分` : formatMoney(d.net)) : '—',
+            className: d ? moneyClass(d.net) : undefined,
+          },
+        ],
+      }))}
+    />
   )
 }
 
@@ -328,33 +308,13 @@ function MistakeSection({ m }: { m: MistakeStats }) {
           </details>
 
           <h3>當莊和不當莊</h3>
-          <table className="stat-table">
-            <thead>
-              <tr>
-                <th></th>
-                <th>局數</th>
-                <th>檢查手數</th>
-                <th>失誤</th>
-                <th>失誤率</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>當莊</td>
-                <td>{dealer.hands}</td>
-                <td>{dealer.decisions}</td>
-                <td>{dealer.mistakes}</td>
-                <td>{roleRate(dealer)}</td>
-              </tr>
-              <tr>
-                <td>不當莊</td>
-                <td>{other.hands}</td>
-                <td>{other.decisions}</td>
-                <td>{other.mistakes}</td>
-                <td>{roleRate(other)}</td>
-              </tr>
-            </tbody>
-          </table>
+          <StatTable
+            columns={['', '局數', '檢查手數', '失誤', '失誤率']}
+            rows={[
+              { key: 'dealer', cells: ['當莊', dealer.hands, dealer.decisions, dealer.mistakes, roleRate(dealer)] },
+              { key: 'other', cells: ['不當莊', other.hands, other.decisions, other.mistakes, roleRate(other)] },
+            ]}
+          />
           {dealerRate !== null && otherRate !== null && (
             <p className="section-note">
               {Math.abs(dealerRate - otherRate) < 0.02
