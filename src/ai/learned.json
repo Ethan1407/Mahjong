@@ -1,0 +1,25 @@
+{
+  "note": "由 npm run train 產生",
+  "trainedAt": "2026-11-27",
+  "settings": {
+    "gens": 10,
+    "pop": 12,
+    "hands": 150
+  },
+  "evaluation": {
+    "hands": 600,
+    "meanDiffPerHand": -2.1,
+    "ci95": 16.1
+  },
+  "weights": {
+    "riskCalm": 38.16,
+    "riskPushing": 53.18,
+    "riskFolding": 593.18,
+    "pressure": 0.46,
+    "valueHonorPair": 9.56,
+    "flushOff": 5.98,
+    "isolatedHonor": 2.49,
+    "terminal": -3.24,
+    "dealerRisk": 6.62
+  }
+}

@@ -16,6 +16,8 @@ import {
 } from '../wallet'
 import { AssistToggles, useAssist } from './assist'
 import { DecorMenu } from './DecorMenu'
+import { RuleSettings } from './RuleSettings'
+import { diffTai, type TaiTable } from '../engine'
 
 export interface GameSettings {
   variant: VariantId
@@ -23,13 +25,15 @@ export interface GameSettings {
   stake: StakeId
   /** 自行設定的金額（選「自行設定」時才用）。 */
   custom: CustomStake
+  /** 台數規則：只放和預設不同的台型。 */
+  tai: Partial<TaiTable>
 }
 
 const STORAGE_KEY = 'mahjong.settings'
 
 /** 記住上次的選擇（只是方便用，讀不到就用預設值）。 */
 export function loadSettings(): GameSettings {
-  const fallback: GameSettings = { variant: 'taiwan16', difficulty: 'normal', stake: 'free', custom: DEFAULT_CUSTOM }
+  const fallback: GameSettings = { variant: 'taiwan16', difficulty: 'normal', stake: 'free', custom: DEFAULT_CUSTOM, tai: {} }
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Partial<GameSettings> | null
     const variant = VARIANTS.find((v) => v.id === saved?.variant && v.available)?.id ?? fallback.variant
@@ -39,7 +43,8 @@ export function loadSettings(): GameSettings {
       base: cleanAmount(Number(saved?.custom?.base), DEFAULT_CUSTOM.base),
       perTai: cleanAmount(Number(saved?.custom?.perTai), DEFAULT_CUSTOM.perTai),
     }
-    return { variant, difficulty, stake, custom }
+    const tai = saved?.tai && typeof saved.tai === 'object' ? diffTai(saved.tai) : {}
+    return { variant, difficulty, stake, custom, tai }
   } catch {
     return fallback
   }
@@ -57,10 +62,12 @@ export function SetupScreen({
   onStart,
   onProfile,
   onShop,
+  onHand,
 }: {
   onStart: (s: GameSettings) => void
   onProfile: () => void
   onShop: () => void
+  onHand: () => void
 }) {
   const [settings, setSettings] = useState<GameSettings>(loadSettings)
   const [assist, updateAssist] = useAssist()
@@ -84,6 +91,9 @@ export function SetupScreen({
       <header className="setup-header">
         <div className="header-tools">
           <DecorMenu onShop={onShop} />
+          <button type="button" className="profile-link" onClick={onHand}>
+            手牌分析
+          </button>
           <button type="button" className="profile-link" onClick={onShop}>
             商店
           </button>
@@ -235,6 +245,14 @@ export function SetupScreen({
               </span>
             </div>
           )}
+        </section>
+      )}
+
+      {settings.difficulty !== 'tutorial' && (
+        <section aria-labelledby="rules-title">
+          <h2 id="rules-title">台數規則</h2>
+          <p className="section-note">每個地方的家規不同。選一種常見的，或逐項調整；打牌分析、復盤和 AI 解說都會用同一套規則。</p>
+          <RuleSettings value={settings.tai} onChange={(tai) => setSettings((s) => ({ ...s, tai }))} />
         </section>
       )}
 

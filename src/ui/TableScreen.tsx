@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { WIND_NAMES, createRng, tileName, type RuleConfig, type Tile as TileId } from '../engine'
+import { WIND_NAMES, createRng, tileName, type RuleConfig, type TaiTable, type Tile as TileId } from '../engine'
 import {
   DOUBLE_DEADLINE_DISCARDS,
   DOUBLE_FACTORS,
@@ -72,16 +72,19 @@ export function TableScreen({
   difficulty,
   stake: stakeId,
   custom,
+  tai,
   onExit,
 }: {
   difficulty: BotLevel
   stake: StakeId
   custom?: CustomStake
+  /** 和預設不同的台數設定。 */
+  tai?: Partial<TaiTable>
   onExit: () => void
 }) {
   const stake = useMemo(() => stakeOf(stakeId, custom), [stakeId, custom])
   const { match, round, view, started, start, rollDice, dealProgress, act, next, restart, double, matchStartedAt, handSeconds } =
-    useGame(difficulty, stake)
+    useGame(difficulty, stake, tai)
   const difficultyName = DIFFICULTIES.find((d) => d.id === difficulty)!.name
   const [assist, updateAssist] = useAssist()
 
@@ -617,12 +620,12 @@ function OpponentArea({
   const who = seatName(sv.seat)
   const meldTips = taiOn
     ? sv.melds.map((m) => {
-        const notes = meldNotes(m, sv.seatWind, view.roundWind)
+        const notes = meldNotes(m, sv.seatWind, view.roundWind, match.round?.rules)
         return notes.length > 0 ? notes.map((n) => taiTip(n, `（${who}胡牌時算）`)).join('\n') : undefined
       })
     : []
   const flowerTips = taiOn
-    ? new Map([...flowerNotes(sv.flowers, sv.seatWind)].map(([f, n]) => [f, taiTip(n, `（${who}胡牌時算）`)]))
+    ? new Map([...flowerNotes(sv.flowers, sv.seatWind, match.round?.rules)].map(([f, n]) => [f, taiTip(n, `（${who}胡牌時算）`)]))
     : new Map<TileId, string>()
   const dealingDone = deal === null || deal >= DEAL_STEPS
   return (
@@ -756,7 +759,7 @@ function PlayerArea({
 
   // 台數提示：哪幾張牌、哪幾組副露、哪幾張花有台
   const hints = useMemo(() => (taiOn ? myTaiHints(view, rules) : []), [taiOn, view, rules])
-  const status = useMemo(() => (taiOn ? myStatusNotes(view) : []), [taiOn, view])
+  const status = useMemo(() => (taiOn ? myStatusNotes(view, rules) : []), [taiOn, view, rules])
   const tileTips: string[][] = shown.map(() => [])
   const meldTips: string[][] = me.melds.map(() => [])
   const flowerTips = new Map<TileId, string>()

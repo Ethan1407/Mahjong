@@ -12,6 +12,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "simulate": "tsx scripts/simulate.ts",
+    "bench": "tsx scripts/bench.ts",
+    "train": "tsx scripts/train.ts",
     "calibrate": "tsx scripts/calibrateWinOdds.ts",
     "eval:explain": "tsx scripts/evalExplain.ts"
   },

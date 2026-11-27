@@ -23,6 +23,16 @@
 `api/explain.js` 是由 `server/explain.ts` 打包產生的（`npm run build:api`，`npm run build` 也會順便產生），改了伺服器端程式要重新產生再提交。
 本機開發時 `npm run dev` 沒有 `/api`，要測 AI 解說請用 `vercel dev`。
 
+### 截圖辨識手牌
+
+開始畫面的「手牌分析」可以上傳線上麻將遊戲的截圖，由 Claude（`server/recognize.ts`，打包成 `api/recognize.js`）讀出你自己的手牌、副露和花牌。
+和 AI 解說一樣，**AI 只負責看牌，該打哪張由規則引擎計算**：辨識結果用 JSON schema 限定格式，再經過 `src/recognize/parse.ts` 檢查（牌名合法、每種牌不超過 4 張、張數合理），有疑問的地方會提醒你，辨識錯的牌可以直接在輸入框修改。沒有設定 `ANTHROPIC_API_KEY` 時仍可手動輸入手牌分析。每上傳一張圖就是一次 API 請求。
+
+### 演算法的檢查
+
+- **暴力窮舉對答案**（`src/engine/__tests__/bruteforce.test.ts`）：胡牌判定、拆法、向聽數各有一個寫法不同的慢版本（`reference.ts`），用大量隨機手牌對答案；小手牌的向聽數直接和「離所有胡牌手最近差幾張」比較。找到並修正了一個邊界情況：手上有 4 張相同時，公式會以為還能等第 5 張（現在聽牌判定完全正確；1 向聽那一層還有約 0.1% 的已知誤差，測試會守住不變多）。
+- **模擬器合理性檢查**（`src/game/sanity.ts`）：牌數守恆、胡牌合法、台數等於各項加總、輸贏加總為 0……測試會用隨機機器人和各難度機器人跑上百局；`npm run simulate -- --check` 可以跑更多。
+
 ## 開發
 
 ```bash
@@ -30,6 +40,9 @@ npm install
 npm run dev        # 本機開發伺服器
 npm test           # 執行單元測試
 npm run simulate   # 讓機器人自動打完整將，比較各難度的勝率（-- --bots hard,normal,easy,easy；-- --show 看一局過程與理由）
+npm run simulate -- --check   # 同上，並對每一局做合理性檢查（牌數守恆、胡牌合法、輸贏平衡…）
+npm run bench      # 效能比較：胡牌判定、向聽數、打牌分析的速度
+npm run train      # 自我對打訓練出牌權重（交叉熵方法），再和困難機器人做配對比較（-- --eval 1000 只評估）
 npm run calibrate  # 校準胡牌機率模擬：和機器人對局的實際結果比較（-- 400 0.5 指定局數與參數）
 npm run eval:explain  # 評估 AI 解說：通過檢查的比例（會呼叫 Claude API、需要 ANTHROPIC_API_KEY、會花錢）
 npm run build      # 建置到 dist/（也會產生 api/explain.js）
@@ -44,6 +57,7 @@ src/
   ui/              畫面元件：ReplayScreen（復盤：逐手播放、標出失誤）、SetupScreen（選玩法與難度）、TableScreen（牌桌）、TutorialScreen（教學）、Tile（牌面）
   tutorial/        教學模式劇本，各玩法分開（taiwan16.ts；日麻、三麻之後加入），每一步都有測試驗證
   ai/              機器人
+    learned.ts     自我對打學出來的機器人（權重在 learned.json，由 npm run train 產生）
     danger.ts      放槍危險度估計（對手聽牌機率、筋、壁、一色…；打牌分析也用它）
     brains.ts      三種難度的出牌與吃碰判斷，每個決定都附理由
   game/            對局流程（純 TypeScript）
@@ -53,10 +67,13 @@ src/
     bots.ts        測試用的簡單機器人
     log.ts         對局事件的中文敘述
     record.ts      牌譜：記錄每一步決定，可以完整重播一局（存成 JSON）
+    sanity.ts      合理性檢查：模擬大量牌局時找出不可能發生的結果
   replays.ts       最近 20 局的牌譜（個人中心可以打開來復盤）
   sound.ts         音效（Web Audio 即時合成，不需要音效檔）
   mistakeStats.ts  錯誤統計：每局結束自動復盤，累計各類型失誤（最近 20 局、當莊與否），顯示在個人中心
   explain/         AI 解說：事實、模板解說、提示詞、檢查、流程
+  recognize/       截圖辨識手牌：AI 回傳格式與檢查（parse.ts）、單手牌分析（analyzeHand.ts）
+  style.ts         玩家風格分析：從牌譜比較你和同桌機器人的攻守、吃碰、速度（個人中心）
   analysis/        打牌分析（discardAnalysis.ts：每張牌的效率、機會成本、放槍風險、他人需求）、聽牌提示（tenpaiAnalysis.ts）、對局復盤、失誤分級與錯誤類型（review.ts）、復盤畫面的逐手格（replayFrames.ts）、蒙地卡羅胡牌機率（winOdds.ts，畫面上在 Web Worker 執行）、台數提示與台型說明（taiGlossary.ts）
   engine/          規則引擎（純 TypeScript，不依賴畫面）
     tiles.ts       牌的定義與工具
@@ -64,12 +81,15 @@ src/
     wall.ts        牌牆、發牌、補花
     hand.ts        胡牌判定、拆牌、向聽數、聽牌、有效進張
     scoring.ts     台數與付款
-    __tests__/     單元測試
+    rules.ts       台數設定：所有台型的台數、常見家規（不寫死在計分程式裡）
+    __tests__/     單元測試；bruteforce.test.ts 用暴力窮舉的慢版本（reference.ts）對答案
 docs/RULES.md      規則規格（程式以此為準）
 scripts/simulate.ts  命令列模擬器
 scripts/calibrateWinOdds.ts  胡牌機率模擬的校準
 scripts/evalExplain.ts  AI 解說的評估
-server/            AI 解說的 Vercel 函式原始碼（打包成 api/explain.js）
+scripts/bench.ts     效能比較
+scripts/train.ts     自我對打訓練
+server/            Vercel 函式原始碼：AI 解說（api/explain.js）、截圖辨識（api/recognize.js）
 ```
 
 ## 開發階段
@@ -85,3 +105,4 @@ server/            AI 解說的 Vercel 函式原始碼（打包成 api/explain.j
 | 6 | 對局復盤（牌譜、失誤分級、錯誤統計與圖表、復盤畫面、胡牌機率模擬、AI 解說）✅；吃碰建議、新手教學 ⬜ | 🚧 |
 | 7 | 動畫、音效、手機版、部署（Vercel） | ✅ |
 | 8 | 其他玩法：日本麻將、三人麻將（規則引擎已支援十三張牌型） | ⬜ |
+| 9 | 進階：台數規則可調、暴力窮舉與模擬器檢查、截圖辨識手牌、自我對打學習、玩家風格分析 | ✅ |

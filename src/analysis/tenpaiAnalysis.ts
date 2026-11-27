@@ -16,6 +16,7 @@ import {
   toCounts,
   waits,
   windTile,
+  winOptionsOf,
   type RuleConfig,
   type Tile,
 } from '../engine'
@@ -95,7 +96,7 @@ export function tenpaiAfter(view: PlayerView, discard: Tile, rules: RuleConfig):
   const me = view.seats[view.seat]
   const hand = removeOne(view.hand, discard)
   const counts = toCounts(hand)
-  const ws = waits(counts, me.melds.length, { allowLiguLigu: rules.allowLiguLigu })
+  const ws = waits(counts, me.melds.length, winOptionsOf(rules))
   if (ws.length === 0) return null
 
   // 打出去的那張原本就在你手上，已經算在看得到的牌裡（之後會留在牌河）

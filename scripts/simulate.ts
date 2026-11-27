@@ -3,15 +3,18 @@
  *
  *   npm run simulate                              # 預設：困難、中等、簡單、簡單 同桌打 20 將
  *   npm run simulate -- --bots hard,easy,easy,easy
+ *   npm run simulate -- --bots learned,hard,hard,hard   # 自我對打學出來的機器人（見 scripts/train.ts）
  *   npm run simulate -- --matches 5 --seed 123
  *   npm run simulate -- --show                    # 另外印出第一局的完整過程（含機器人的理由）
+ *   npm run simulate -- --check                   # 每一局都做合理性檢查（牌數守恆、胡牌合法、輸贏平衡…），有問題就印出來
  *
  * 每一將會輪換座位，避免座位先後造成的偏差。
  */
-import { brainFor, type BotLevel } from '../src/ai'
+import { brainFor, learnedBrain, type Brain, type BotLevel } from '../src/ai'
 import { createRng, sortTiles, tileName } from '../src/engine'
 import {
   applyAction,
+  checkRound,
   describeEvent,
   describeResult,
   getView,
@@ -30,11 +33,13 @@ const opt = (name: string, fallback: string) => {
 }
 const matches = Number(opt('matches', '20'))
 const baseSeed = Number(opt('seed', '1'))
-const levels = opt('bots', 'hard,normal,easy,easy').split(',') as BotLevel[]
-if (levels.length !== 4 || levels.some((l) => !['easy', 'normal', 'hard'].includes(l))) {
-  throw new Error('--bots 需要 4 個值，例如 hard,normal,easy,easy')
+type SimLevel = BotLevel | 'learned'
+const levels = opt('bots', 'hard,normal,easy,easy').split(',') as SimLevel[]
+if (levels.length !== 4 || levels.some((l) => !['easy', 'normal', 'hard', 'learned'].includes(l))) {
+  throw new Error('--bots 需要 4 個值，例如 hard,normal,easy,easy（也可以用 learned）')
 }
-const LEVEL_NAMES: Record<BotLevel, string> = { easy: '簡單', normal: '中等', hard: '困難' }
+const LEVEL_NAMES: Record<SimLevel, string> = { easy: '簡單', normal: '中等', hard: '困難', learned: '學習' }
+const brainOf = (l: SimLevel): Brain => (l === 'learned' ? learnedBrain() : brainFor(l))
 const seatName = (s: number) => ['東家', '南家', '西家', '北家'][s] ?? `座位${s}`
 
 if (args.includes('--show')) {
@@ -44,7 +49,7 @@ if (args.includes('--show')) {
     console.log(`${seatName(i)}（${LEVEL_NAMES[levels[i]]}）起手：${sortTiles(p.hand).map(tileName).join(' ')}`),
   )
   const rng = createRng(baseSeed)
-  const brains = levels.map(brainFor)
+  const brains = levels.map(brainOf)
   while (s.phase !== 'ended') {
     for (const seat of seatsToAct(s)) {
       if (s.phase === 'ended') break
@@ -79,6 +84,8 @@ const statOf = (label: string) => {
 
 let hands = 0
 let exhaustive = 0
+const check = args.includes('--check')
+const problems: string[] = []
 const t0 = performance.now()
 
 for (let k = 0; k < matches; k++) {
@@ -86,13 +93,14 @@ for (let k = 0; k < matches; k++) {
   const seatLevels = [0, 1, 2, 3].map((s) => levels[(s + k) % 4])
   const labels = seatLevels.map((l, s) => `${LEVEL_NAMES[l]}#${(s + k) % 4}`)
   const bots: Bot[] = seatLevels.map((l) => {
-    const brain = brainFor(l)
+    const brain = brainOf(l)
     return (v, r) => brain(v, r).action
   })
   const rng = createRng(baseSeed + k)
   let m = startMatch({ seed: baseSeed + k, winds: 4 })
   while (!m.finished) {
     const round = playOutRound(m.round!, bots, rng)
+    if (check) for (const p of checkRound(round)) problems.push(`第 ${k + 1} 將第 ${m.handNumber} 局（種子 ${round.config.seed}）：${p}`)
     for (const e of round.log) {
       if (e.type === 'chow' || e.type === 'pung' || e.type === 'minkan') statOf(labels[e.seat]).calls++
     }
@@ -112,6 +120,7 @@ for (let k = 0; k < matches; k++) {
     if (h.result.discarder !== null) statOf(labels[h.result.discarder]).dealIns++
   }
   m.scores.forEach((s, i) => (statOf(labels[i]).score += s))
+  if (check && m.scores.reduce((a, b) => a + b, 0) !== 0) problems.push(`第 ${k + 1} 將分數加總不是 0：${m.scores}`)
 }
 
 const ms = performance.now() - t0
@@ -124,3 +133,11 @@ for (const [label, s] of [...stats.entries()].sort()) {
   )
 }
 console.log(`耗時 ${(ms / 1000).toFixed(1)} 秒，平均每局 ${(ms / hands).toFixed(1)} 毫秒`)
+if (check) {
+  if (problems.length === 0) console.log(`合理性檢查：${hands} 局全部通過`)
+  else {
+    console.log(`合理性檢查：發現 ${problems.length} 個問題`)
+    for (const p of problems.slice(0, 30)) console.log('  ' + p)
+    process.exitCode = 1
+  }
+}

@@ -10,6 +10,7 @@ import { DecorMenu } from './DecorMenu'
 import { ReplayScreen } from './ReplayScreen'
 import { CategoryBars, RateTrend } from './MistakeCharts'
 import { StatTable } from './StatTable'
+import { StyleCard } from './StyleCard'
 import { REPLAY_LIMIT, clearReplays, loadReplays, type SavedReplay } from '../replays'
 
 const LEVELS: StatLevel[] = ['easy', 'normal', 'hard']
@@ -105,6 +106,11 @@ export function ProfileScreen({ onBack }: { onBack: () => void }) {
         )}
       </section>
       {open && <ReplayScreen record={open.record} title={open.roundLabel} onClose={() => setOpen(null)} />}
+
+      <section aria-labelledby="style-title">
+        <h2 id="style-title">打牌風格</h2>
+        <StyleCard replays={replays} />
+      </section>
 
       <section aria-labelledby="chips-title">
         <h2 id="chips-title">籌碼變化</h2>

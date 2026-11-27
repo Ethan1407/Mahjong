@@ -20,6 +20,7 @@ import {
   scoreHand,
   sortTiles,
   toCounts,
+  winOptionsOf,
   type Meld,
   type RuleConfig,
   type Tile,
@@ -126,7 +127,7 @@ export function doubleStakes(state: RoundState, by: Seat, factor = 2): RoundStat
 
 // ─────────────────────────── 合法動作 ───────────────────────────
 
-const winOpts = (s: RoundState) => ({ allowLiguLigu: s.rules.allowLiguLigu })
+const winOpts = (s: RoundState) => winOptionsOf(s.rules)
 
 function canWinWith(s: RoundState, seat: Seat, extra: Tile | null): boolean {
   const p = s.players[seat]

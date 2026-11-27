@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { botFor, type BotLevel } from '../ai'
-import { createRng, randomSeed, rollDie } from '../engine'
+import { createRng, randomSeed, rollDie, type TaiTable } from '../engine'
 import {
   applyAction,
   applyIfLegal,
@@ -42,12 +42,13 @@ const prefersReducedMotion = () => {
   }
 }
 
-function newMatch(stake: Stake): MatchState {
-  return startMatch({ seed: randomSeed(), winds: 4, diceRoller: HUMAN, rules: { base: stake.base, perTai: stake.perTai } })
+function newMatch(stake: Stake, tai?: Partial<TaiTable>): MatchState {
+  const rules = { base: stake.base, perTai: stake.perTai, ...(tai && Object.keys(tai).length > 0 ? { tai } : {}) }
+  return startMatch({ seed: randomSeed(), winds: 4, diceRoller: HUMAN, rules })
 }
 
-export function useGame(level: BotLevel, stake: Stake) {
-  const [match, setMatch] = useState<MatchState>(() => newMatch(stake))
+export function useGame(level: BotLevel, stake: Stake, tai?: Partial<TaiTable>) {
+  const [match, setMatch] = useState<MatchState>(() => newMatch(stake, tai))
   /** 擲骰定莊的畫面關掉後才開始打牌。 */
   const [started, setStarted] = useState(false)
   const rngRef = useRef(createRng(match.config.seed))
@@ -134,13 +135,13 @@ export function useGame(level: BotLevel, stake: Stake) {
   }, [])
 
   const restart = useCallback(() => {
-    const m = newMatch(stake)
+    const m = newMatch(stake, tai)
     rngRef.current = createRng(m.config.seed)
     setStarted(false)
     setDealStep(0)
     setMatchStartedAt(null)
     setMatch(m)
-  }, [stake])
+  }, [stake, tai])
 
   /** 發牌中：每人已經發到幾張（0–16）；發完為 null。 */
   const dealProgress = dealing ? dealStep : null

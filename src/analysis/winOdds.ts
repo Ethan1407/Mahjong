@@ -17,6 +17,7 @@
  */
 import {
   TILE_KINDS,
+  allowsLiguLigu,
   createRng,
   isWinningHand,
   scoreHand,
@@ -214,7 +215,7 @@ export function simulateWinOdds(view: PlayerView, rules: RuleConfig, tiles?: Til
   const wallSize = Math.max(0, Math.min(view.wallDrawable, unknown.length - oppHandTiles))
   const turns = Math.min(Math.floor(wallSize / 4), opts.maxTurns ?? Infinity)
 
-  const sim = new Simulator(rules.allowLiguLigu)
+  const sim = new Simulator(allowsLiguLigu(rules))
   const othersWin = opts.othersWin ?? true
   const ronFactor = opts.ronFactor ?? RON_FACTOR
   /** 打掉這張之後，接下來是你的第幾張牌那一巡（查 OTHERS_WIN_BY_TURN 用）。 */

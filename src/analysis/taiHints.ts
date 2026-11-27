@@ -12,6 +12,7 @@ import {
   isDragon,
   isWind,
   seatFlowers,
+  taiTable,
   tileName,
   toCounts,
   windTile,
@@ -39,41 +40,43 @@ export interface TaiHint extends TaiNote {
 }
 
 /** 字牌刻子（或槓）的台：三元牌、門風、圈風。 */
-export function honorPungNotes(tile: Tile, seatWind: number, roundWind: number): TaiNote[] {
+export function honorPungNotes(tile: Tile, seatWind: number, roundWind: number, rules: RuleConfig = DEFAULT_RULES): TaiNote[] {
+  const t = taiTable(rules)
   const notes: TaiNote[] = []
-  if (isDragon(tile)) {
-    notes.push({ name: `三元刻（${tileName(tile)}）`, tai: 1, reason: '中、發、白的刻子或槓，每組 1 台' })
+  if (isDragon(tile) && t.dragonPung > 0) {
+    notes.push({ name: `三元刻（${tileName(tile)}）`, tai: t.dragonPung, reason: `中、發、白的刻子或槓，每組 ${t.dragonPung} 台` })
   }
-  if (isWind(tile) && tile === windTile(seatWind)) {
-    notes.push({ name: `門風刻（${WIND_NAMES[seatWind]}）`, tai: 1, reason: `門風是${WIND_NAMES[seatWind]}，${tileName(tile)}的刻子或槓 1 台` })
+  if (isWind(tile) && tile === windTile(seatWind) && t.seatWind > 0) {
+    notes.push({ name: `門風刻（${WIND_NAMES[seatWind]}）`, tai: t.seatWind, reason: `門風是${WIND_NAMES[seatWind]}，${tileName(tile)}的刻子或槓 ${t.seatWind} 台` })
   }
-  if (isWind(tile) && tile === windTile(roundWind)) {
-    notes.push({ name: `圈風刻（${WIND_NAMES[roundWind]}）`, tai: 1, reason: `現在是${WIND_NAMES[roundWind]}風圈，${tileName(tile)}的刻子或槓 1 台` })
+  if (isWind(tile) && tile === windTile(roundWind) && t.roundWind > 0) {
+    notes.push({ name: `圈風刻（${WIND_NAMES[roundWind]}）`, tai: t.roundWind, reason: `現在是${WIND_NAMES[roundWind]}風圈，${tileName(tile)}的刻子或槓 ${t.roundWind} 台` })
   }
   return notes
 }
 
 /** 亮出來的副露有沒有台（暗槓別人看不到時不算）。 */
-export function meldNotes(meld: Meld & { hidden?: boolean }, seatWind: number, roundWind: number): TaiNote[] {
+export function meldNotes(meld: Meld & { hidden?: boolean }, seatWind: number, roundWind: number, rules: RuleConfig = DEFAULT_RULES): TaiNote[] {
   if (meld.hidden || meld.type === 'chow') return []
-  return honorPungNotes(meld.tiles[0], seatWind, roundWind)
+  return honorPungNotes(meld.tiles[0], seatWind, roundWind, rules)
 }
 
 /** 每張花牌的台：正花 1 台；集齊一整套是花槓 2 台（取代那一套的正花）。 */
-export function flowerNotes(flowers: Tile[], seatWind: number): Map<Tile, TaiNote> {
+export function flowerNotes(flowers: Tile[], seatWind: number, rules: RuleConfig = DEFAULT_RULES): Map<Tile, TaiNote> {
+  const t = taiTable(rules)
   const out = new Map<Tile, TaiNote>()
   const own = seatFlowers(seatWind)
   for (const { tiles: set, label } of FLOWER_SETS) {
-    if (set.every((f) => flowers.includes(f))) {
-      for (const f of set) out.set(f, { name: `花槓（${label}）`, tai: 2, reason: `集齊${label}一整套，花槓 2 台（這一套不再另算正花）` })
+    if (t.flowerKong > 0 && set.every((f) => flowers.includes(f))) {
+      for (const f of set) out.set(f, { name: `花槓（${label}）`, tai: t.flowerKong, reason: `集齊${label}一整套，花槓 ${t.flowerKong} 台（這一套不再另算正花）` })
       continue
     }
     for (const f of own) {
-      if (set.includes(f) && flowers.includes(f)) {
+      if (t.ownFlower > 0 && set.includes(f) && flowers.includes(f)) {
         out.set(f, {
           name: `正花（${tileName(f)}）`,
-          tai: 1,
-          reason: `門風${WIND_NAMES[seatWind]}對應的花是${own.map(tileName).join('、')}，每張 1 台`,
+          tai: t.ownFlower,
+          reason: `門風${WIND_NAMES[seatWind]}對應的花是${own.map(tileName).join('、')}，每張 ${t.ownFlower} 台`,
         })
       }
     }
@@ -87,22 +90,23 @@ export function myTaiHints(view: PlayerView, rules: RuleConfig = DEFAULT_RULES):
   const seatWind = me.seatWind
   const roundWind = view.roundWind
   const counts = toCounts(view.hand)
+  const tt = taiTable(rules)
   const hints: TaiHint[] = []
   const base = { tiles: [] as Tile[], meldIdx: [] as number[], flowers: [] as Tile[] }
 
   // 副露裡的字牌刻子／槓
   me.melds.forEach((m, i) => {
-    for (const n of meldNotes(m, seatWind, roundWind)) hints.push({ ...base, ...n, meldIdx: [i], whenWin: false })
+    for (const n of meldNotes(m, seatWind, roundWind, rules)) hints.push({ ...base, ...n, meldIdx: [i], whenWin: false })
   })
   // 暗手裡的字牌刻子
   for (let t = 27; t < 34; t++) {
     if (counts[t] < 3) continue
-    for (const n of honorPungNotes(t, seatWind, roundWind)) {
+    for (const n of honorPungNotes(t, seatWind, roundWind, rules)) {
       hints.push({ ...base, ...n, reason: `手上已經有三張${tileName(t)}：${n.reason}`, tiles: [t, t, t], whenWin: true })
     }
   }
   // 花牌
-  const fl = flowerNotes(me.flowers, seatWind)
+  const fl = flowerNotes(me.flowers, seatWind, rules)
   const flowerGroups = new Map<string, TaiHint>()
   for (const [f, n] of fl) {
     const g = flowerGroups.get(n.name)
@@ -115,13 +119,13 @@ export function myTaiHints(view: PlayerView, rules: RuleConfig = DEFAULT_RULES):
   const dragonPung = (t: Tile) => counts[t] >= 3 || me.melds.some((m) => m.type !== 'chow' && !m.hidden && m.tiles[0] === t)
   const pungs = [31, 32, 33].filter(dragonPung)
   const pairs = [31, 32, 33].filter((t) => !dragonPung(t) && counts[t] === 2)
-  if (pungs.length === 3) {
-    hints.push({ ...base, name: '大三元', tai: 8, reason: '中、發、白三組刻子都有了（取代個別的三元刻）', tiles: pungs.flatMap((t) => (counts[t] >= 3 ? [t, t, t] : [])), whenWin: true })
-  } else if (pungs.length === 2 && pairs.length === 1) {
+  if (pungs.length === 3 && tt.bigDragons > 0) {
+    hints.push({ ...base, name: '大三元', tai: tt.bigDragons, reason: '中、發、白三組刻子都有了（取代個別的三元刻）', tiles: pungs.flatMap((t) => (counts[t] >= 3 ? [t, t, t] : [])), whenWin: true })
+  } else if (pungs.length === 2 && pairs.length === 1 && tt.smallDragons > 0) {
     hints.push({
       ...base,
       name: '小三元',
-      tai: 4,
+      tai: tt.smallDragons,
       reason: `已經有兩組三元牌刻子，加上一對${tileName(pairs[0])}當眼睛，胡牌時是小三元（取代個別的三元刻）`,
       tiles: [...pungs.flatMap((t) => (counts[t] >= 3 ? [t, t, t] : [])), pairs[0], pairs[0]],
       whenWin: true,
@@ -129,7 +133,7 @@ export function myTaiHints(view: PlayerView, rules: RuleConfig = DEFAULT_RULES):
   }
 
   // 一條龍：同花色 123、456、789（可以是吃出來的順子）
-  if (rules.straightTai > 0) {
+  if (tt.straight > 0) {
     for (const s of [0, 1, 2]) {
       const c = [...counts]
       const tiles: Tile[] = []
@@ -154,7 +158,7 @@ export function myTaiHints(view: PlayerView, rules: RuleConfig = DEFAULT_RULES):
         hints.push({
           ...base,
           name: `一條龍（${SUIT_NAMES[s]}）`,
-          tai: rules.straightTai,
+          tai: tt.straight,
           reason: `已經有${SUIT_NAMES[s]}子 1 到 9 三組順子，胡牌時沒拆掉就算（台麻原本沒有，採用國際麻將的台數）`,
           tiles,
           meldIdx,
@@ -174,8 +178,13 @@ export function myTaiHints(view: PlayerView, rules: RuleConfig = DEFAULT_RULES):
   for (let t = 0; t < 34; t++) if (counts[t] >= 3) concealedTriplets.push(t)
   const ankans = me.melds.map((m, i) => (m.type === 'ankan' ? i : -1)).filter((i) => i >= 0)
   const n = concealedTriplets.length + ankans.length
-  if (n >= 3) {
-    const [name, tai] = n >= 5 ? ['五暗刻', 8] : n === 4 ? ['四暗刻', 5] : ['三暗刻', 2]
+  const [name, tai] =
+    n >= 5 && tt.fiveConcealed > 0
+      ? ['五暗刻', tt.fiveConcealed]
+      : n >= 4 && tt.fourConcealed > 0
+        ? ['四暗刻', tt.fourConcealed]
+        : ['三暗刻', tt.threeConcealed]
+  if (n >= 3 && (tai as number) > 0) {
     hints.push({
       ...base,
       name: name as string,
@@ -190,24 +199,23 @@ export function myTaiHints(view: PlayerView, rules: RuleConfig = DEFAULT_RULES):
 }
 
 /** 沒有特定牌組、但目前狀態有台的情況（門清、一色）。 */
-export function myStatusNotes(view: PlayerView): TaiNote[] {
+export function myStatusNotes(view: PlayerView, rules: RuleConfig = DEFAULT_RULES): TaiNote[] {
+  const t = taiTable(rules)
   const me = view.seats[view.seat]
   const notes: TaiNote[] = []
-  if (!me.melds.some((m) => m.type !== 'ankan')) {
-    notes.push({ name: '門清', tai: 1, reason: '還沒吃、碰、明槓：胡別人的牌 1 台，自摸變成「門清自摸」3 台' })
+  if (!me.melds.some((m) => m.type !== 'ankan') && t.menqing > 0) {
+    const tsumo = t.menqingTsumo > 0 ? `「門清自摸」${t.menqingTsumo} 台` : `門清 ${t.menqing} 台再加自摸 ${t.selfDrawn} 台`
+    notes.push({ name: '門清', tai: t.menqing, reason: `還沒吃、碰、明槓：胡別人的牌 ${t.menqing} 台，自摸變成${tsumo}` })
   }
   const tiles = [...view.hand, ...me.melds.flatMap((m) => m.tiles)]
   const suits = new Set(tiles.filter((t) => t < 27).map((t) => Math.floor(t / 9)))
   const hasHonor = tiles.some((t) => t >= 27 && t < 34)
   if (suits.size === 1) {
     const s = SUIT_NAMES[[...suits][0]]
-    notes.push(
-      hasHonor
-        ? { name: '混一色', tai: 4, reason: `目前只有${s}子和字牌：照這樣胡牌是混一色 4 台` }
-        : { name: '清一色', tai: 8, reason: `目前全部都是${s}子：照這樣胡牌是清一色 8 台` },
-    )
-  } else if (suits.size === 0 && tiles.length > 0) {
-    notes.push({ name: '字一色', tai: 16, reason: '目前全部都是字牌：照這樣胡牌是字一色 16 台' })
+    if (hasHonor && t.halfFlush > 0) notes.push({ name: '混一色', tai: t.halfFlush, reason: `目前只有${s}子和字牌：照這樣胡牌是混一色 ${t.halfFlush} 台` })
+    if (!hasHonor && t.fullFlush > 0) notes.push({ name: '清一色', tai: t.fullFlush, reason: `目前全部都是${s}子：照這樣胡牌是清一色 ${t.fullFlush} 台` })
+  } else if (suits.size === 0 && tiles.length > 0 && t.allHonors > 0) {
+    notes.push({ name: '字一色', tai: t.allHonors, reason: `目前全部都是字牌：照這樣胡牌是字一色 ${t.allHonors} 台` })
   }
   return notes
 }

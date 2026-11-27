@@ -43,7 +43,7 @@ const NOTABLE_RISK = 0.02
 
 // ─────────────────────────── 共用計算 ───────────────────────────
 
-interface Ctx {
+export interface Ctx {
   view: PlayerView
   counts: number[]
   meldCount: number
@@ -53,7 +53,7 @@ interface Ctx {
   threat: OpponentRead
 }
 
-function makeCtx(view: PlayerView): Ctx {
+export function makeCtx(view: PlayerView): Ctx {
   const me = view.seats[view.seat]
   const reads = readOpponents(view)
   return {
@@ -70,12 +70,12 @@ function makeCtx(view: PlayerView): Ctx {
 const remainingOf = (tiles: Tile[], visible: number[]) => tiles.reduce((a, t) => a + Math.max(0, 4 - visible[t]), 0)
 
 /** 碰出來有台的字牌：三元牌、自己門風、本圈風。 */
-function isValueHonor(view: PlayerView, t: Tile): boolean {
+export function isValueHonor(view: PlayerView, t: Tile): boolean {
   return t >= 31 || t === windTile(view.seats[view.seat].seatWind) || t === windTile(view.roundWind)
 }
 
 /** 手上（含副露）有一種花色佔絕大多數時，回傳該花色，準備做一色。 */
-function flushPlan(ctx: Ctx): number | null {
+export function flushPlan(ctx: Ctx): number | null {
   const tiles = [...ctx.view.hand, ...ctx.view.seats[ctx.view.seat].melds.flatMap((m) => m.tiles)]
   const suited = tiles.filter((t) => !isHonor(t))
   const bySuit = [0, 1, 2].map((s) => suited.filter((t) => Math.floor(t / 9) === s).length)
@@ -111,7 +111,7 @@ const pass = (view: PlayerView, reason: string): Decision => ({ action: { type: 
 
 // ─────────────────────────── 宣告（吃碰槓） ───────────────────────────
 
-function decideClaim(ctx: Ctx, level: BotLevel, rng: Rng): Decision {
+export function decideClaim(ctx: Ctx, level: BotLevel, rng: Rng): Decision {
   const { view } = ctx
   const tile = view.pending!.tile
   const name = tileName(tile)
@@ -152,7 +152,7 @@ function decideClaim(ctx: Ctx, level: BotLevel, rng: Rng): Decision {
 
 // ─────────────────────────── 輪到自己 ───────────────────────────
 
-function decideKong(ctx: Ctx, level: BotLevel, rng: Rng, bestShanten: number): Decision | null {
+export function decideKong(ctx: Ctx, level: BotLevel, rng: Rng, bestShanten: number): Decision | null {
   for (const a of ctx.view.legal) {
     if (a.type !== 'ankan' && a.type !== 'kakan') continue
     if (level === 'easy') {
