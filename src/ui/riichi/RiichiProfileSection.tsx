@@ -1,11 +1,12 @@
 /**
- * 個人中心的日麻區塊：失誤統計（最常犯的類型、當莊與否）與最近的日麻牌譜（可以打開復盤）。
+ * 個人中心的日麻區塊：失誤統計（最常犯的類型、當莊與否）、打牌風格與最近的日麻牌譜（可以打開復盤）。
  * 四麻和三麻各一個區塊（mode）。
  */
 import { useState } from 'react'
 import { R_ISSUE_HINTS, R_ISSUE_NAMES } from '../../riichi'
 import { RIICHI_REPLAY_LIMIT, loadRiichiReplays, loadRiichiStats, topRiichiIssues, type RiichiMode, type SavedRiichiReplay } from '../../riichiStorage'
 import { RiichiReplayScreen } from './RiichiReplayScreen'
+import { RiichiStyleCard } from './RiichiStyleCard'
 
 const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)}%` : '—')
 const dateText = (t: number) => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -55,6 +56,13 @@ export function RiichiProfileSection({ mode = 'riichi' }: { mode?: RiichiMode })
           ) : (
             <p className="section-note">最近 20 局沒有失誤，打得很好！</p>
           )}
+        </>
+      )}
+
+      {stats.hands > 0 && (
+        <>
+          <h3>打牌風格</h3>
+          <RiichiStyleCard replays={replays} sanma={mode === 'sanma'} />
         </>
       )}
 
