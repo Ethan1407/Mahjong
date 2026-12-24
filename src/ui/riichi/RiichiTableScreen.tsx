@@ -3,10 +3,12 @@ import {
   DRAW_NAMES,
   finalPoints,
   handTitle,
-  isRed,
   kindOf,
   ranking,
   riichiAdvice,
+  riichiClaimAdvice,
+  riichiRecordOf,
+  reviewRiichiRound,
   sortHand,
   tileName,
   type RAction,
@@ -14,7 +16,6 @@ import {
   type RiichiBotLevel,
   type RiichiRules,
   type RMatchState,
-  type RMeld,
   type RRoundState,
   type RSeatView,
   type RView,
@@ -23,20 +24,18 @@ import {
 import { useAssist } from '../assist'
 import { Tile, type TileSize } from '../Tile'
 import { HUMAN, useRiichiGame } from './useRiichiGame'
+import { MeldView, RTile, seatName } from './parts'
+import { RiichiClaimHint } from './RiichiClaimHint'
+import { RiichiReplayScreen, resultText } from './RiichiReplayScreen'
+import { recordRiichiReview, saveRiichiReplay } from '../../riichiStorage'
 import './riichi.css'
 
-const REL_NAMES = ['你', '下家', '對家', '上家']
-export const seatName = (seat: number) => REL_NAMES[(seat - HUMAN + 4) % 4]
 const REL_POS = ['bottom', 'right', 'top', 'left'] as const
 const rel = (seat: number) => (seat - HUMAN + 4) % 4
 const WIND = ['東', '南', '西', '北']
 
 const signedPts = (n: number) => (n > 0 ? `+${n}` : `${n}`)
 
-/** 日麻的牌（實體牌，可能是赤五）。 */
-function RTile({ t, size = 'sm', ...rest }: { t: TileId; size?: TileSize } & Omit<React.ComponentProps<typeof Tile>, 'tile' | 'size'>) {
-  return <Tile tile={kindOf(t)} red={isRed(t)} size={size} title={tileName(t)} {...rest} />
-}
 
 // ─────────────────────────── 座位 ───────────────────────────
 
@@ -54,25 +53,6 @@ function SeatBadge({ sv, seat, view }: { sv: RSeatView; seat: number; view: RVie
         </span>
       )}
     </div>
-  )
-}
-
-function MeldView({ m, owner, size }: { m: RMeld; owner: number; size: TileSize }) {
-  if (m.type === 'ankan') {
-    return (
-      <span className="meld" title="暗槓">
-        {m.tiles.map((t, i) => (i === 0 || i === 3 ? <Tile key={i} back size={size} /> : <RTile key={i} t={t} size={size} />))}
-      </span>
-    )
-  }
-  const fromRel = m.from === undefined ? 0 : (m.from - owner + 4) % 4
-  const label = `${{ chi: '吃', pon: '碰', minkan: '明槓', kakan: '加槓' }[m.type]}（${m.from !== undefined ? seatName(m.from) : ''}的牌）`
-  return (
-    <span className="meld" title={label} aria-label={label}>
-      {m.tiles.map((t, i) => (
-        <RTile key={i} t={t} size={size} sideways={m.called !== undefined && t === m.called && i === m.tiles.indexOf(m.called) && fromRel !== 0} />
-      ))}
-    </span>
   )
 }
 
@@ -238,7 +218,7 @@ function callLabel(a: RAction, tile: TileId | null): string {
   }
 }
 
-function PlayerArea({ view, act, hintOn }: { view: RView; act: (a: RAction) => void; hintOn: boolean }) {
+function PlayerArea({ view, act, hintOn, claimOn }: { view: RView; act: (a: RAction) => void; hintOn: boolean; claimOn: boolean }) {
   const me = view.seats[HUMAN]
   const [selected, setSelected] = useState<TileId | null>(null)
   const [riichiMode, setRiichiMode] = useState(false)
@@ -247,6 +227,8 @@ function PlayerArea({ view, act, hintOn }: { view: RView; act: (a: RAction) => v
   const riichiTiles = new Set(discards.filter((a) => a.riichi).map((a) => a.tile))
   const plainTiles = new Set(discards.filter((a) => !a.riichi).map((a) => a.tile))
   const advice = useMemo(() => (hintOn && myTurn && me.riichi === 0 ? riichiAdvice(view) : null), [hintOn, myTurn, me.riichi, view])
+  const claimAdvice = useMemo(() => (claimOn && view.phase === 'claim' && view.legal.length > 0 ? riichiClaimAdvice(view) : null), [claimOn, view])
+  const suggested = claimAdvice ? JSON.stringify(claimAdvice.options[claimAdvice.recommended].action) : null
 
   useEffect(() => {
     setSelected(null)
@@ -302,10 +284,16 @@ function PlayerArea({ view, act, hintOn }: { view: RView; act: (a: RAction) => v
           <div className="claim-choices" role="group" aria-label="可以鳴牌或榮和">
             <span className="claim-title">{seatName(view.pendingFrom!)}打出 {tileName(view.pendingTile!)}：</span>
             {claims.map((a, i) => (
-              <button key={i} type="button" className={a.type === 'ron' ? 'action win' : a.type === 'pass' ? 'action subtle' : 'action'} onClick={() => act(a)}>
+              <button
+                key={i}
+                type="button"
+                className={`${a.type === 'ron' ? 'action win' : a.type === 'pass' ? 'action subtle' : 'action'}${suggested === JSON.stringify(a) ? ' suggested' : ''}`}
+                onClick={() => act(a)}
+              >
                 {view.pendingKind !== 'discard' && a.type === 'ron' ? '搶槓' : callLabel(a, view.pendingTile)}
               </button>
             ))}
+            {claimAdvice && <RiichiClaimHint advice={claimAdvice} />}
           </div>
         )}
         <div className="my-hand">
@@ -355,7 +343,19 @@ function PlayerArea({ view, act, hintOn }: { view: RView; act: (a: RAction) => v
 
 // ─────────────────────────── 結算 ───────────────────────────
 
-function ResultDialog({ round, onNext, onLeave, onReview }: { round: RRoundState; onNext: () => void; onLeave: () => void; onReview: () => void }) {
+function ResultDialog({
+  round,
+  onNext,
+  onLeave,
+  onReview,
+  onReplay,
+}: {
+  round: RRoundState
+  onNext: () => void
+  onLeave: () => void
+  onReview: () => void
+  onReplay: () => void
+}) {
   const r = round.result!
   const dealer = round.config.dealer
   return (
@@ -456,6 +456,9 @@ function ResultDialog({ round, onNext, onLeave, onReview }: { round: RRoundState
           <button type="button" className="action" onClick={onLeave}>
             離開
           </button>
+          <button type="button" className="action" onClick={onReplay}>
+            復盤
+          </button>
           <button type="button" className="action" onClick={onReview}>
             看牌桌
           </button>
@@ -517,7 +520,35 @@ export function RiichiTableScreen({ level, rules, onExit }: { level: RiichiBotLe
   const [reviewing, setReviewing] = useState(false)
   const [confirmExit, setConfirmExit] = useState(false)
 
+  const [replaying, setReplaying] = useState(false)
+
   useEffect(() => setReviewing(false), [round])
+
+  // 每打完一局：存牌譜、復盤，把失誤加進統計（同一局只記一次）
+  const ended = round?.phase === 'ended' ? round : null
+  const handId = `${match.config.seed}:${match.handNumber}`
+  useEffect(() => {
+    if (!ended) return
+    try {
+      const record = riichiRecordOf(ended)
+      const review = reviewRiichiRound(record, HUMAN)
+      const dealer = ended.config.dealer === HUMAN
+      const r = ended.result!
+      saveRiichiReplay({
+        id: handId,
+        at: Date.now(),
+        roundLabel: handTitle(ended.config.roundWind, ended.config.handIndex, ended.config.honba),
+        resultText: resultText(ended),
+        delta: r.deltas[HUMAN],
+        dealer,
+        counts: review.counts,
+        record,
+      })
+      recordRiichiReview(handId, review, dealer)
+    } catch (e) {
+      console.error('日麻復盤失敗', e)
+    }
+  }, [ended, handId])
 
   if (match.finished || !round || !view) return <FinalScreen match={match} onRestart={restart} onExit={onExit} />
 
@@ -535,7 +566,7 @@ export function RiichiTableScreen({ level, rules, onExit }: { level: RiichiBotLe
           <span className="round-banner-text">{handTitle(match.roundWind, match.handIndex, match.honba)}</span>
         </span>
         <div className="banner-side right">
-          <button type="button" className="decor-button on-felt" aria-pressed={assist.discardHint} onClick={() => updateAssist({ discardHint: !assist.discardHint })}>
+          <button type="button" className="decor-button on-felt" aria-pressed={assist.discardHint} onClick={() => updateAssist({ discardHint: !assist.discardHint, claimHint: !assist.discardHint })}>
             <span>{assist.discardHint ? '建議開' : '建議關'}</span>
           </button>
         </div>
@@ -547,10 +578,15 @@ export function RiichiTableScreen({ level, rules, onExit }: { level: RiichiBotLe
             return <OpponentArea key={seat} seat={seat} view={view} revealed={reviewing ? round.players[seat].hand : undefined} />
           })}
           <Center view={view} match={match} />
-          <PlayerArea view={view} act={act} hintOn={assist.discardHint} />
+          <PlayerArea view={view} act={act} hintOn={assist.discardHint} claimOn={assist.claimHint} />
         </div>
       </div>
-      {round.result && !reviewing && <ResultDialog round={round} onNext={next} onLeave={onExit} onReview={() => setReviewing(true)} />}
+      {round.result && !reviewing && !replaying && (
+        <ResultDialog round={round} onNext={next} onLeave={onExit} onReview={() => setReviewing(true)} onReplay={() => setReplaying(true)} />
+      )}
+      {replaying && round.phase === 'ended' && (
+        <RiichiReplayScreen record={riichiRecordOf(round)} title={handTitle(round.config.roundWind, round.config.handIndex, round.config.honba)} onClose={() => setReplaying(false)} />
+      )}
       {reviewing && (
         <div className="review-bar" role="region" aria-label="檢視對局">
           <span className="review-note">檢視對局：所有人的手牌都攤開了</span>

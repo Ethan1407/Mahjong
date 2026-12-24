@@ -6,7 +6,7 @@
  * Vercel 不用再處理 TypeScript 或 import 路徑。
  * 需要在 Vercel 的環境變數設定 ANTHROPIC_API_KEY；沒設定就只回傳模板解說。
  */
-import { ExplainInputError, explainStep } from '../src/explain/service'
+import { ExplainInputError, explainAnyStep } from '../src/explain/service'
 import { makeAsk } from './claude'
 
 /** 請求最大幾個位元組（一局的牌譜大約 5～10 KB）。 */
@@ -25,7 +25,7 @@ export async function POST(request: Request): Promise<Response> {
     return json({ error: '不是 JSON' }, 400)
   }
   try {
-    const { facts: _facts, ...result } = await explainStep(body, makeAsk())
+    const { facts: _facts, ...result } = await explainAnyStep(body, makeAsk())
     return json(result)
   } catch (e) {
     if (e instanceof ExplainInputError) return json({ error: e.message }, 400)

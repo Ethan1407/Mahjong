@@ -70,18 +70,33 @@ export function totalDanger(v: RView, k: Tile, visible = riichiVisibleCounts(v))
 
 /** 副露（吃碰後）還有沒有役的可能：役牌、斷么九、染手、對對和。 */
 export function callHasYaku(v: RView, handAfter: Tile[], meldsKinds: Tile[][]): boolean {
+  return callYakuPaths(v, handAfter, meldsKinds).length > 0
+}
+
+/**
+ * 副露後還能做的役（粗略判斷）：
+ *   役牌：碰出役牌，或手上有役牌對子（之後碰或當刻子）
+ *   斷么九：喰斷規則下，副露都沒有么九、手上么九牌不超過 2 張
+ *   染手：副露都是同一種花色（或字牌），手上別的花色不超過 2 張
+ *   對對和：副露都是碰，手上的對子夠多
+ */
+export function callYakuPaths(v: RView, handAfter: Tile[], meldsKinds: Tile[][]): string[] {
+  const out: string[] = []
   const kinds = handAfter.map(kindOf)
   const counts = kindCounts(handAfter)
-  for (const m of meldsKinds) if (m[0] === m[1] && isValueKind(v, m[0])) return true
-  for (let k = 27; k < 34; k++) if (isValueKind(v, k) && counts[k] >= 2) return true
-  const all = [...kinds, ...meldsKinds.flat()]
-  if (v.rules.kuitan && meldsKinds.flat().every((k) => !isYaochu(k)) && kinds.filter(isYaochu).length <= 2) return true
+  const melds = meldsKinds.flat()
+  if (meldsKinds.some((m) => m[0] === m[1] && isValueKind(v, m[0]))) out.push('役牌（已經碰出）')
+  else if ([27, 28, 29, 30, 31, 32, 33].some((k) => isValueKind(v, k) && counts[k] >= 2)) out.push('役牌（手上有役牌對子）')
+  const all = [...kinds, ...melds]
+  if (v.rules.kuitan && melds.every((k) => !isYaochu(k)) && kinds.filter(isYaochu).length <= 2) out.push('斷么九')
   for (let suit = 0; suit < 3; suit++) {
-    const melds = meldsKinds.flat()
-    if (melds.every((k) => k >= 27 || Math.floor(k / 9) === suit) && all.filter((k) => k < 27 && Math.floor(k / 9) !== suit).length <= 2) return true
+    if (melds.every((k) => k >= 27 || Math.floor(k / 9) === suit) && all.filter((k) => k < 27 && Math.floor(k / 9) !== suit).length <= 2) {
+      out.push(all.some((k) => k >= 27) ? '混一色' : '清一色')
+      break
+    }
   }
-  if (meldsKinds.every((m) => m[0] === m[1]) && counts.filter((n) => n >= 2).length >= 4 - meldsKinds.length + 1) return true
-  return false
+  if (meldsKinds.every((m) => m[0] === m[1]) && counts.filter((n) => n >= 2).length >= 4 - meldsKinds.length + 1) out.push('對對和')
+  return out
 }
 
 // ─────────────────────────── 打牌 ───────────────────────────
@@ -160,7 +175,8 @@ function shouldRiichi(v: RView, level: RiichiBotLevel): boolean {
 
 // ─────────────────────────── 鳴牌 ───────────────────────────
 
-function chooseClaim(v: RView, level: RiichiBotLevel): RAction {
+/** 機器人的鳴牌決定（吃碰建議也用困難機器人的判斷）。 */
+export function chooseClaim(v: RView, level: RiichiBotLevel): RAction {
   const pass: RAction = { type: 'pass', seat: v.seat }
   const ron = v.legal.find((a) => a.type === 'ron')
   if (ron) return ron

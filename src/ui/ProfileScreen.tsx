@@ -12,6 +12,8 @@ import { CategoryBars, RateTrend } from './MistakeCharts'
 import { StatTable } from './StatTable'
 import { StyleCard } from './StyleCard'
 import { REPLAY_LIMIT, clearReplays, loadReplays, type SavedReplay } from '../replays'
+import { clearRiichiData } from '../riichiStorage'
+import { RiichiProfileSection } from './riichi/RiichiProfileSection'
 
 const LEVELS: StatLevel[] = ['easy', 'normal', 'hard']
 const moneyClass = (n: number) => (n > 0 ? 'pos' : n < 0 ? 'neg' : undefined)
@@ -23,6 +25,7 @@ export function ProfileScreen({ onBack }: { onBack: () => void }) {
   const [mistakes, setMistakes] = useState(loadMistakeStats)
   const [replays, setReplays] = useState(loadReplays)
   const [open, setOpen] = useState<SavedReplay | null>(null)
+  const [riichiKey, setRiichiKey] = useState(0)
   // 只在進入畫面時讀一次（原本每次重繪都重讀 localStorage）
   const [wallet] = useState(loadWallet)
   const refills = wallet.refills ?? 0
@@ -107,6 +110,8 @@ export function ProfileScreen({ onBack }: { onBack: () => void }) {
       </section>
       {open && <ReplayScreen record={open.record} title={open.roundLabel} onClose={() => setOpen(null)} />}
 
+      <RiichiProfileSection key={riichiKey} />
+
       <section aria-labelledby="style-title">
         <h2 id="style-title">打牌風格</h2>
         <StyleCard replays={replays} />
@@ -178,11 +183,13 @@ export function ProfileScreen({ onBack }: { onBack: () => void }) {
           type="button"
           className="wallet-reset"
           onClick={() => {
-            if (window.confirm('確定要清除所有遊玩數據、錯誤統計和對局紀錄嗎？（錢包不受影響）')) {
+            if (window.confirm('確定要清除所有遊玩數據、錯誤統計和對局紀錄（含日麻）嗎？（錢包不受影響）')) {
               setStats(resetStats())
               setMistakes(resetMistakeStats())
               clearReplays()
               setReplays([])
+              clearRiichiData()
+              setRiichiKey((k) => k + 1)
             }
           }}
         >

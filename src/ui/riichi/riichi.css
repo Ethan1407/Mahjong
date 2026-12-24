@@ -173,3 +173,45 @@
     display: inline;
   }
 }
+
+/* 吃碰建議（鳴牌選項下方）與復盤的比較表 */
+.riichi-claim-hint {
+  flex-basis: 100%;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 0.82rem;
+  color: var(--felt-text);
+}
+.claim-choices:has(.riichi-claim-hint) {
+  width: min(620px, calc(100vw - 24px));
+}
+.riichi-claim-hint .riichi-options td:first-child {
+  text-align: left;
+}
+.riichi-tag {
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #1b1b1b;
+  font-size: 0.7rem;
+}
+.riichi-warn {
+  color: var(--man);
+  font-weight: 700;
+}
+.riichi-note {
+  opacity: 0.75;
+}
+.riichi-options tr.chosen td {
+  text-decoration: underline;
+}
+.replay .riichi-claim-hint {
+  color: inherit;
+  border-top-color: var(--tile-edge);
+}
+.replay-wall .tile {
+  margin-left: 2px;
+  vertical-align: middle;
+}
