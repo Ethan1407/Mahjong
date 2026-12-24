@@ -46,6 +46,13 @@ export interface RiichiRules {
   honbaPoints: number
   /** 荒牌流局的不聽罰符總額：四麻 3000、三麻 2000。 */
   notenPenalty: number
+  /**
+   * 包牌（責任支付）：已經副露兩組三元牌（或三組風牌）的人，碰（明槓）了別人打的第三組三元牌（第四組風牌），
+   * 大三元（大四喜）成立的話，打出那張的人要負責：自摸時他一個人付全部，別人放銃時他和放銃者各付一半。
+   */
+  pao: boolean
+  /** 四槓子也算包牌（第四個槓是明槓別人打的牌）。 */
+  paoSuukantsu: boolean
 }
 
 export const MAJSOUL_RULES: RiichiRules = {
@@ -70,6 +77,8 @@ export const MAJSOUL_RULES: RiichiRules = {
   tsumoLoss: false,
   honbaPoints: 300,
   notenPenalty: 3000,
+  pao: true,
+  paoSuukantsu: false,
 }
 
 /**

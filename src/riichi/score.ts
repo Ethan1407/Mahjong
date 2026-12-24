@@ -448,6 +448,15 @@ export interface AgariPaymentInput {
   tsumoLoss?: boolean
   /** 每一本場的總額，預設 300。 */
   honbaPoints?: number
+  /** 包牌：這幾個役滿的份（基本點）由 seat 負責。 */
+  pao?: readonly PaoShare[]
+}
+
+export interface PaoShare {
+  /** 要負責的人（打出那張讓役滿確定的人）。 */
+  seat: number
+  /** 這個役滿的基本點（8000 × 役滿倍數）。 */
+  base: number
 }
 
 /**
@@ -461,22 +470,42 @@ function tsumoMultiplier(payerIsDealer: boolean, dealerWin: boolean, players: nu
 }
 
 /** 這次和了每個座位的點數變化（加總 = 供託 × 1000，因為供託是之前就從大家手上拿走的）。 */
+/**
+ * 一家和了時每個人的點數變化（含本場、立直棒）。
+ *
+ * 包牌（pao）：包牌役滿的份用榮和的點數算——自摸時由負責的人一個人付；
+ * 別人放銃時，負責的人和放銃者各付一半（放銃的就是負責的人時他全付）。
+ * 其他的役滿照平常付。有包牌時本場：自摸由負責的人付、榮和由放銃者付。
+ */
 export function agariPayments(p: AgariPaymentInput): number[] {
   const n = p.players ?? 4
   const honbaTotal = p.honbaPoints ?? 300
   const deltas = new Array(n).fill(0)
   const dealerWin = p.winner === p.dealer
+  const pay = (from: number, amount: number) => {
+    deltas[from] -= amount
+    deltas[p.winner] += amount
+  }
+  const pao = (p.pao ?? []).filter((x) => x.seat !== p.winner && x.base > 0)
+  const rest = p.base - pao.reduce((a, x) => a + x.base, 0)
   if (p.loser !== null) {
-    const pay = ceil100(p.base * (dealerWin ? 6 : 4)) + p.honba * honbaTotal
-    deltas[p.loser] -= pay
-    deltas[p.winner] += pay
-  } else {
-    for (let s = 0; s < n; s++) {
-      if (s === p.winner) continue
-      const pay = ceil100(p.base * tsumoMultiplier(s === p.dealer, dealerWin, n, !!p.tsumoLoss)) + (p.honba * honbaTotal) / (n - 1)
-      deltas[s] -= pay
-      deltas[p.winner] += pay
+    if (rest > 0) pay(p.loser, ceil100(rest * (dealerWin ? 6 : 4)))
+    for (const x of pao) {
+      const amount = ceil100(x.base * (dealerWin ? 6 : 4))
+      if (x.seat === p.loser) pay(p.loser, amount)
+      else {
+        pay(x.seat, amount / 2)
+        pay(p.loser, amount / 2)
+      }
     }
+    pay(p.loser, p.honba * honbaTotal)
+  } else {
+    if (rest > 0) {
+      for (let s = 0; s < n; s++) if (s !== p.winner) pay(s, ceil100(rest * tsumoMultiplier(s === p.dealer, dealerWin, n, !!p.tsumoLoss)))
+    }
+    for (const x of pao) pay(x.seat, ceil100(x.base * (dealerWin ? 6 : 4)))
+    if (pao.length > 0) pay(pao[0].seat, p.honba * honbaTotal)
+    else for (let s = 0; s < n; s++) if (s !== p.winner) pay(s, (p.honba * honbaTotal) / (n - 1))
   }
   deltas[p.winner] += p.kyoutaku * 1000
   return deltas

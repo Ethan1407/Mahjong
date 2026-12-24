@@ -5,7 +5,7 @@
  * 分級：
  *   大失誤：能和沒和、向聽數倒退、有安全牌卻打很危險的牌、喊了以後沒有役
  *   中失誤：有效進張少很多（4 張以上）、聽振聽的牌（有不振聽的聽法）、聽牌沒役又不立直、喊了沒變快、
- *           三麻能拔北卻把北打掉
+ *           三麻能拔北卻把北打掉、打出會被包牌的牌（有別的牌可以打時）
  *   小失誤：有效進張少一點、有人威脅時還喊、錯過好的鳴牌
  * 打的牌和建議一樣就不算失誤；有人威脅時改打比較安全的牌（防守）不算牌效失誤。
  *
@@ -15,7 +15,7 @@
  *     而且期望點數也沒有比較高，另外記一條「和了率比較低」。防守的那一手不比較。
  */
 import { shouldKita, threatSeats } from './bots'
-import { riichiAdvice, type RiichiAdvice, type RiichiDiscardAdvice } from './advice'
+import { PAO_REASON, riichiAdvice, type RiichiAdvice, type RiichiDiscardAdvice } from './advice'
 import { riichiClaimAdvice, type RiichiClaimAdvice } from './claimAdvice'
 import { replayRiichiRound, type RRoundRecord } from './record'
 import { riichiLegalActions, type RAction, type RRoundState } from './round'
@@ -40,6 +40,7 @@ export type RIssueCode =
   | 'missed-call'
   | 'missed-kita'
   | 'lower-win-rate'
+  | 'pao-risk'
 
 export const R_ISSUE_NAMES: Record<RIssueCode, string> = {
   'missed-win': '錯過和牌',
@@ -53,6 +54,7 @@ export const R_ISSUE_NAMES: Record<RIssueCode, string> = {
   'missed-call': '錯過好的鳴牌',
   'missed-kita': '北沒有拔',
   'lower-win-rate': '和了率比較低',
+  'pao-risk': '打出會被包牌的牌',
 }
 
 export const R_ISSUE_HINTS: Record<RIssueCode, string> = {
@@ -67,6 +69,7 @@ export const R_ISSUE_HINTS: Record<RIssueCode, string> = {
   'missed-call': '碰役牌、或喊了能直接聽牌時可以考慮喊。',
   'missed-kita': '三麻摸到北先拔：北寶多 1 翻，還能從嶺上補一張，打掉就浪費了。',
   'lower-win-rate': '比較打法時，除了向聽和進張，也想想之後好不好聽、有沒有役、會不會振聽。',
+  'pao-risk': '有人已經碰了兩組三元牌（或三組風牌）時，最後那種牌留在手上；讓他碰了確定役滿，他自摸要你一個人付。',
 }
 
 /**
@@ -134,11 +137,12 @@ function applyOdds(issues: RIssue[], mine: RiichiSimOdds, top: RiichiSimOdds, sa
 
 const worst = (issues: RIssue[]): RSeverity => issues.reduce<RSeverity>((s, i) => (RANK[i.severity] > RANK[s] ? i.severity : s), 'none')
 
-/** 這張牌打得好不好（odds：每種打法的和了率模擬，可省略）。 */
+/** 這張牌打得好不好（odds：每種打法的和了率模擬，可省略；view：當時的局面，寫包牌的說明用）。 */
 export function gradeRiichiDiscard(
   advice: RiichiAdvice,
   action: Extract<RAction, { type: 'discard' }>,
   odds?: readonly RiichiOdds[] | null,
+  view?: RView,
 ): { issues: RIssue[]; defensive: boolean } {
   const kind = kindOf(action.tile)
   const opt = advice.options.find((o) => o.kind === kind)
@@ -174,6 +178,18 @@ export function gradeRiichiDiscard(
           text: `有人立直（或副露很多），${name(opt)}危險度約 ${Math.round(opt.danger * 100)}%，打${name(safer)}一樣快又安全（約 ${Math.round(safer.danger * 100)}%）`,
         })
       }
+    }
+  }
+
+  // 包牌：同向聽數（或更快）有不會被包牌的牌可以打
+  if (opt.paoSeat !== null) {
+    const safe = advice.options.find((o) => o.paoSeat === null && o.shanten <= opt.shanten)
+    if (safe) {
+      issues.push({
+        code: 'pao-risk',
+        severity: 'medium',
+        text: `打${name(opt)}有包牌的風險${view ? `：${PAO_REASON(view, opt.paoSeat, opt.kind).replace(/。$/, '')}` : ''}；打${name(safe)}一樣快`,
+      })
     }
   }
 
@@ -294,7 +310,7 @@ export function reviewRiichiRound(record: RRoundRecord, seat: number, opts: RRev
       advice = riichiAdvice(view) ?? undefined
       if (advice) {
         odds = wantOdds(i) && !legal.some((a) => a.type === 'tsumo') ? riichiReviewOdds(view, advice, i) : undefined
-        const g = gradeRiichiDiscard(advice, action, odds)
+        const g = gradeRiichiDiscard(advice, action, odds, view)
         issues.push(...g.issues)
         defensive = g.defensive
       }

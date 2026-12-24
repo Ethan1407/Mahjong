@@ -5,13 +5,23 @@
  *   有人立直（或副露很多）而且自己還差 2 向聽以上 → 打最安全的牌（棄和）。
  *   其他情況 → 向聽數低、進張多的；差不多時挑比較安全、不拆寶牌的。
  * 三麻可以拔北時，建議先拔北（kita = true），拔完補牌後再看打哪張。
+ * 包牌：會讓別人碰了確定大三元、大四喜的牌（paoSeat），同向聽數有別的牌可以打就不建議。
  */
 import type { Tile } from '../engine'
-import { shouldKita, threatSeats, tileDanger } from './bots'
+import { paoRiskSeat, shouldKita, threatSeats, tileDanger } from './bots'
 import { riichiDiscards, riichiWaits } from './hand'
 import { pointsText, scoreAgari, type AgariContext } from './score'
-import { doraFromIndicator, isRed, kindCounts, kindOf } from './tiles'
+import { doraFromIndicator, isRed, kindCounts, kindOf, tileName } from './tiles'
 import { riichiVisibleCounts, type RView } from './view'
+
+const REL4 = ['你', '下家', '對家', '上家']
+const REL3 = ['你', '下家', '上家']
+/** 「對家已經副露兩組三元牌，打出去讓他碰就要包牌（他自摸你全付）。」 */
+export const PAO_REASON = (v: RView, seat: number, kind: Tile) => {
+  const n = v.seats.length
+  const who = (n === 3 ? REL3 : REL4)[(seat - v.seat + n) % n]
+  return `${who}已經副露${kind >= 31 ? '兩組三元牌' : '三組風牌'}，打出去讓他碰就要包牌（他自摸由你全付）。`
+}
 
 export interface WaitInfo {
   kind: Tile
@@ -42,6 +52,8 @@ export interface RiichiDiscardAdvice {
   waits: WaitInfo[]
   /** 可以宣告立直。 */
   canRiichi: boolean
+  /** 打出去被碰的話要包牌：會讓哪個座位確定大三元／大四喜（沒有就是 null）。 */
+  paoSeat: number | null
 }
 
 export interface RiichiAdvice {
@@ -115,8 +127,10 @@ export function riichiAdvice(v: RView): RiichiAdvice | null {
       doraLoss: doraKinds.filter((k) => k === o.kind).length + (isRed(tile) ? 1 : 0),
       waits,
       canRiichi: riichiKinds.has(o.kind),
+      paoSeat: paoRiskSeat(v, o.kind, visible),
     }
   })
+  const paoLast = (a: RiichiDiscardAdvice, b: RiichiDiscardAdvice) => (a.paoSeat !== null ? 1 : 0) - (b.paoSeat !== null ? 1 : 0)
   const best = options[0]
   const folding = me.riichi === 0 && threats.length > 0 && best.shanten >= 2
   let pick = best
@@ -124,12 +138,13 @@ export function riichiAdvice(v: RView): RiichiAdvice | null {
   if (me.riichi > 0) {
     reason = '立直後只能摸切（除非自摸或暗槓）。'
   } else if (folding) {
-    pick = [...options].sort((a, b) => a.danger - b.danger || a.shanten - b.shanten || b.effectiveCount - a.effectiveCount)[0]
+    pick = [...options].sort((a, b) => paoLast(a, b) || a.danger - b.danger || a.shanten - b.shanten || b.effectiveCount - a.effectiveCount)[0]
     reason = pick.danger === 0 ? '有人立直、你還差很多：打現物（他打過的牌）最安全，先別放銃。' : '有人立直、你還差很多：挑最不容易放銃的牌。'
   } else {
     // 向聽數相同、進張差不多（至少 85%）時：寶牌留著、挑安全的
-    const close = options.filter((o) => o.shanten === best.shanten && o.effectiveCount >= best.effectiveCount * 0.85)
-    pick = close.sort((a, b) => a.doraLoss - b.doraLoss || (threats.length > 0 ? a.danger - b.danger : 0) || b.effectiveCount - a.effectiveCount)[0]
+    // 會被包牌的牌：同向聽數有別的牌可以打就不打
+    const close = options.filter((o) => o.shanten === best.shanten && (o.effectiveCount >= best.effectiveCount * 0.85 || (best.paoSeat !== null && o.paoSeat === null)))
+    pick = close.sort((a, b) => paoLast(a, b) || a.doraLoss - b.doraLoss || (threats.length > 0 ? a.danger - b.danger : 0) || b.effectiveCount - a.effectiveCount)[0]
     if (pick.shanten === 0) {
       const w = pick.waits
       const left = w.reduce((a, x) => a + x.left, 0)
@@ -139,6 +154,8 @@ export function riichiAdvice(v: RView): RiichiAdvice | null {
       reason = `打這張後 ${pick.shanten} 向聽，有效進張 ${pick.effectiveCount} 張，是最快的打法。`
     }
   }
+  const risky = options.find((o) => o.paoSeat !== null && o.shanten <= pick.shanten)
+  if (risky && pick.paoSeat === null && me.riichi === 0) reason = `別打${tileName(risky.kind)}：${PAO_REASON(v, risky.paoSeat!, risky.kind)}${reason}`
   if (kita) reason = '先拔北：北是寶牌，拔出去多 1 翻，還能從嶺上補一張牌。補牌後再決定打哪張。'
   return { options, recommended: pick.kind, reason, threats, folding, kita }
 }

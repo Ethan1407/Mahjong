@@ -169,6 +169,7 @@ function HintPanel({ advice, kind, odds }: { advice: RiichiAdvice; kind: TileId 
         {opt.shanten > 0 && `，進張 ${opt.effectiveCount} 張`}
         {advice.threats.length > 0 && `，危險度 ${opt.danger === 0 ? '現物（安全）' : Math.round(opt.danger * 100) + '%'}`}
         {opt.doraLoss > 0 && `，會打掉 ${opt.doraLoss} 張寶牌`}
+        {opt.paoSeat !== null && <span className="riichi-warn">，打出去被碰要包牌</span>}
       </p>
       {opt.waits.length > 0 && (
         <ul className="riichi-waits">
@@ -439,6 +440,12 @@ function ResultDialog({
                     </tr>
                   </tbody>
                 </table>
+                {w.pao?.map((x) => (
+                  <p key={x.yaku} className="riichi-pao-note">
+                    包牌：{x.yaku}由{seatName(x.seat, n)}負責（讓役滿確定的那張是他打的），
+                    {w.loser === null ? '自摸的這一份由他一個人付' : w.loser === x.seat ? '這一份由他全付' : `這一份由他和${seatName(w.loser, n)}各付一半`}。
+                  </p>
+                ))}
                 {res.fuItems.length > 0 && res.yakuman === 0 && res.han < 5 && (
                   <p className="fu-note">符：{res.fuItems.map((f) => `${f.name} ${f.fu}`).join('、')}（進位到 10）</p>
                 )}

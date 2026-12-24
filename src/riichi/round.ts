@@ -65,6 +65,16 @@ export interface RPlayer {
   discards: number
   /** 拔出來的北（三麻）。 */
   kita: Tile[]
+  /** 包牌：哪個役滿由誰負責（碰、明槓讓役滿確定的那一張是誰打的）。 */
+  pao: RPao[]
+}
+
+export type PaoYaku = '大三元' | '大四喜' | '四槓子'
+
+export interface RPao {
+  yaku: PaoYaku
+  /** 要負責的人。 */
+  seat: Seat
 }
 
 export type RPhase = 'discard' | 'claim' | 'ended'
@@ -86,6 +96,8 @@ export interface RWin {
   result: AgariResult
   /** 這一家和了的點數變化。 */
   deltas: number[]
+  /** 包牌：這次和了裡由別人負責的役滿。 */
+  pao?: RPao[]
 }
 
 export type DrawReason = 'exhaustive' | 'kyuushu' | 'suufon' | 'suukan' | 'suucha' | 'sanchahou'
@@ -223,6 +235,7 @@ export function startRiichiRound(config: RRoundConfig): RRoundState {
     kuikae: [],
     discards: 0,
     kita: [],
+    pao: [],
   }))
   for (let i = 0; i < 13; i++) for (let k = 0; k < n; k++) players[(config.dealer + k) % n].hand.push(tiles.shift()!)
   for (const p of players) p.hand = sortHand(p.hand)
@@ -697,6 +710,7 @@ function claimTile(s: RRoundState, call: RAction, tile: Tile, from: Seat) {
     p.kuikae = kuikaeBan(call.type, tile, call.tiles)
   } else throw new Error('不是吃碰槓')
   p.melds.push(meld)
+  notePao(s, seat, meld, from)
   s.log.push({ type: 'call', seat, meld })
   if (call.type === 'minkan') {
     drawFor(s, seat, true)
@@ -709,6 +723,30 @@ function claimTile(s: RRoundState, call: RAction, tile: Tile, from: Seat) {
   s.rinshanDraw = false
 }
 
+/**
+ * 碰、明槓別人的牌之後，看看是不是讓包牌的役滿確定了：
+ * 這是第三組三元牌（大三元）、第四組風牌（大四喜），或（規則有開時）第四個槓（四槓子）。
+ */
+function notePao(s: RRoundState, seat: Seat, meld: RMeld, from: Seat) {
+  if (!s.rules.pao || meld.type === 'chi') return
+  const p = s.players[seat]
+  const k = kindOf(meld.tiles[0])
+  const sets = p.melds.filter((m) => m.type !== 'chi')
+  const add = (yaku: PaoYaku) => {
+    if (!p.pao.some((x) => x.yaku === yaku)) p.pao.push({ yaku, seat: from })
+  }
+  if (k >= 31 && sets.filter((m) => kindOf(m.tiles[0]) >= 31).length === 3) add('大三元')
+  if (k >= 27 && k <= 30 && sets.filter((m) => kindOf(m.tiles[0]) >= 27 && kindOf(m.tiles[0]) <= 30).length === 4) add('大四喜')
+  if (s.rules.paoSuukantsu && meld.type === 'minkan' && p.melds.filter((m) => m.type === 'minkan' || m.type === 'kakan' || m.type === 'ankan').length === 4) add('四槓子')
+}
+
+/** 和了的役裡有包牌的役滿：每一個由誰負責、基本點多少。 */
+function paoSharesOf(s: RRoundState, w: Omit<RWin, 'deltas'>): { pao: RPao[]; shares: { seat: number; base: number }[] } {
+  const pao = (s.players[w.winner].pao ?? []).filter((x) => x.seat !== w.winner && w.result.yaku.some((y) => y.name === x.yaku && (y.yakuman ?? 0) > 0))
+  const shares = pao.map((x) => ({ seat: x.seat, base: 8000 * w.result.yaku.find((y) => y.name === x.yaku)!.yakuman! }))
+  return { pao, shares }
+}
+
 /** 付款共用的規則參數。 */
 const payRules = (s: RRoundState) => ({ players: s.rules.players, tsumoLoss: s.rules.tsumoLoss, honbaPoints: s.rules.honbaPoints })
 
@@ -717,6 +755,7 @@ function finishAgari(s: RRoundState, wins: Omit<RWin, 'deltas'>[]) {
   const total = new Array(n).fill(0)
   const out: RWin[] = []
   wins.forEach((w, i) => {
+    const { pao, shares } = paoSharesOf(s, w)
     const deltas = agariPayments({
       base: w.result.base,
       winner: w.winner,
@@ -726,9 +765,10 @@ function finishAgari(s: RRoundState, wins: Omit<RWin, 'deltas'>[]) {
       // 供託給離放銃者最近的那一家
       kyoutaku: i === 0 ? s.kyoutaku : 0,
       ...payRules(s),
+      pao: shares,
     })
     deltas.forEach((d, k) => (total[k] += d))
-    out.push({ ...w, deltas })
+    out.push({ ...w, deltas, ...(pao.length > 0 ? { pao } : {}) })
   })
   s.kyoutaku = 0
   for (let k = 0; k < n; k++) s.scores[k] += total[k]

@@ -206,7 +206,13 @@ export function resultText(s: RRoundState): string {
   const n = s.players.length
   if (!r) return '還沒結束'
   if (r.type === 'draw') return r.reason === 'exhaustive' ? '荒牌流局' : '途中流局'
-  return r.wins.map((w) => `${seatName(w.winner, n)}${w.loser === null ? '自摸' : `榮和（${seatName(w.loser, n)}放銃）`} ${w.result.yakuman > 0 ? (w.result.limit ?? '役滿') : `${w.result.han} 翻 ${w.result.fu} 符`}`).join('；')
+  return r.wins
+    .map(
+      (w) =>
+        `${seatName(w.winner, n)}${w.loser === null ? '自摸' : `榮和（${seatName(w.loser, n)}放銃）`} ${w.result.yakuman > 0 ? (w.result.limit ?? '役滿') : `${w.result.han} 翻 ${w.result.fu} 符`}` +
+        (w.pao ?? []).map((x) => `（${x.yaku}由${seatName(x.seat, n)}包牌）`).join(''),
+    )
+    .join('；')
 }
 
 function Board({ state, step, decision, showHands }: { state: RRoundState; step: RAction | null; decision: RReviewedDecision | null; showHands: boolean }) {

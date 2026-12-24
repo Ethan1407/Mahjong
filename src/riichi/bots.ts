@@ -5,6 +5,7 @@
  *   普通：會看有沒有役才吃碰；有人立直時，自己還差很多就打安全牌。
  *   困難：防守看向聽數與手牌價值決定押或棄；牌效相同時留寶牌、赤寶牌；吃碰更謹慎。
  * 三麻：三種難度都會拔北（北寶＋補一張），只有在做國士無雙時留著北。
+ * 包牌：普通、困難不打會讓人確定大三元、大四喜的牌（有別的牌可以打時）。
  */
 import type { Rng } from '../engine'
 import { kokushiShanten, riichiDiscards, riichiShanten, type RiichiDiscardOption } from './hand'
@@ -62,6 +63,23 @@ function afterRiichi(v: RView, target: number, seat: number, index: number): boo
   const n = v.seats.length
   const offset = (seat - target + n) % n
   return offset > 0 ? index >= ri : index > ri
+}
+
+/**
+ * 打出這種牌會不會讓人碰了以後確定大三元（已經副露兩組三元牌，這是最後一種）或大四喜（已經三組風牌）。
+ * 回傳那個人的座位，沒有就是 null。他還要手上有兩張才碰得到，所以看得到 3 張以上時不算。
+ */
+export function paoRiskSeat(v: RView, k: Tile, visible = riichiVisibleCounts(v)): number | null {
+  if (!v.rules.pao || k < 27 || visible[k] >= 3) return null
+  const dragon = k >= 31
+  for (let s = 0; s < v.seats.length; s++) {
+    if (s === v.seat) continue
+    const kinds = v.seats[s].melds.filter((m) => m.type !== 'chi').map((m) => kindOf(m.tiles[0]))
+    const same = kinds.filter((x) => (dragon ? x >= 31 : x >= 27 && x <= 30))
+    if (same.includes(k)) continue
+    if (same.length === (dragon ? 2 : 3)) return s
+  }
+  return null
 }
 
 export function totalDanger(v: RView, k: Tile, visible = riichiVisibleCounts(v)): number {
@@ -142,6 +160,11 @@ function chooseDiscard(v: RView, level: RiichiBotLevel, rng: Rng): RAction {
       ties.sort((a, b) => keepScore(v, a.kind) - keepScore(v, b.kind))
       pick = ties[0]
     } else pick = ties[Math.floor(rng() * ties.length)]
+  }
+  // 普通、困難：不打會被包牌的牌（同向聽數有別的牌可以打時）
+  if (level !== 'easy' && paoRiskSeat(v, pick.kind, visible) !== null) {
+    const alt = options.find((o) => o.shanten <= pick.shanten && paoRiskSeat(v, o.kind, visible) === null)
+    if (alt) pick = alt
   }
   const tile = physicalFor(v, pick.kind)
   const riichi = discards.find((a) => a.tile === tile && a.riichi)

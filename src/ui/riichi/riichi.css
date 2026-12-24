@@ -257,3 +257,10 @@ p.riichi-odds-note {
   font-weight: 700;
   color: #ffd76a;
 }
+
+/* 包牌 */
+.riichi-pao-note {
+  margin: 6px 0 0;
+  font-size: 0.9em;
+  color: #c0392b;
+}
