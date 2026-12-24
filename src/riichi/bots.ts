@@ -17,7 +17,7 @@ import type { Tile } from '../engine'
 
 export type RiichiBotLevel = 'easy' | 'normal' | 'hard'
 
-const isValueKind = (v: RView, k: Tile) => k >= 31 || k === 27 + v.seats[v.seat].wind || k === 27 + v.roundWind
+export const isValueKind = (v: RView, k: Tile) => k >= 31 || k === 27 + v.seats[v.seat].wind || k === 27 + v.roundWind
 
 // ─────────────────────────── 危險度 ───────────────────────────
 
@@ -121,15 +121,15 @@ export function callYakuPaths(v: RView, handAfter: Tile[], meldsKinds: Tile[][])
 
 // ─────────────────────────── 打牌 ───────────────────────────
 
-const legalDiscardTiles = (v: RView) => v.legal.filter((a): a is Extract<RAction, { type: 'discard' }> => a.type === 'discard')
+export const legalDiscardTiles = (v: RView) => v.legal.filter((a): a is Extract<RAction, { type: 'discard' }> => a.type === 'discard')
 
 /** 同一種牌選哪一張實體牌打：留著赤五。 */
-function physicalFor(v: RView, k: Tile): Tile {
+export function physicalFor(v: RView, k: Tile): Tile {
   const opts = legalDiscardTiles(v).filter((a) => kindOf(a.tile) === k && !a.riichi)
   return (opts.find((a) => !isRed(a.tile)) ?? opts[0]).tile
 }
 
-function doraValue(v: RView, k: Tile): number {
+export function doraValue(v: RView, k: Tile): number {
   return v.doraIndicators.filter((i) => doraFromIndicator(i, v.rules.players) === k).length
 }
 
@@ -182,7 +182,7 @@ function keepScore(v: RView, k: Tile): number {
 }
 
 /** 粗估手牌有幾翻（寶牌 + 赤寶牌 + 役牌刻子）。 */
-function handValueGuess(v: RView): number {
+export function handValueGuess(v: RView): number {
   const kinds = [...v.hand, ...v.seats[v.seat].melds.flatMap((m) => m.tiles)]
   let han = kinds.filter(isRed).length + v.seats[v.seat].kita.length
   for (const t of kinds) han += doraValue(v, kindOf(t))
@@ -235,7 +235,8 @@ export function chooseClaim(v: RView, level: RiichiBotLevel): RAction {
 
 // ─────────────────────────── 機器人 ───────────────────────────
 
-export function riichiBot(level: RiichiBotLevel): RBot {
+/** discard：換掉「打哪張」的判斷（自我對打學出來的機器人用），其他沿用這個難度。 */
+export function riichiBot(level: RiichiBotLevel, discard: RBot = (v, rng) => chooseDiscard(v, level, rng)): RBot {
   return (v, rng) => {
     if (v.phase === 'claim') return chooseClaim(v, level)
     const tsumo = v.legal.find((a) => a.type === 'tsumo')
@@ -256,7 +257,7 @@ export function riichiBot(level: RiichiBotLevel): RBot {
       const after = riichiShanten(restCounts, me.melds.length + (a.type === 'ankan' ? 1 : 0))
       if (after <= before) return a
     }
-    return chooseDiscard(v, level, rng)
+    return discard(v, rng)
   }
 }
 

@@ -1,0 +1,55 @@
+{
+  "note": "由 npm run train:riichi 產生（four 四麻、three 三麻）",
+  "four": {
+    "trainedAt": "2026-12-24",
+    "settings": {
+      "gens": 8,
+      "pop": 12,
+      "hands": 600
+    },
+    "evaluation": {
+      "hands": 2400,
+      "meanDiffPerHand": 60,
+      "ci95": 164
+    },
+    "weights": {
+      "riskCalm": 5.97,
+      "riskPushing": 30.93,
+      "riskFolding": 2589.25,
+      "pushHan": 1.18,
+      "farPushHan": 11.84,
+      "doraKeep": 2.76,
+      "valueHonorKeep": 0.9,
+      "guestHonor": 0.84,
+      "terminal": -0.48,
+      "dealerRisk": -17.64,
+      "riichiWall": 1.81
+    }
+  },
+  "three": {
+    "trainedAt": "2026-12-24",
+    "settings": {
+      "gens": 8,
+      "pop": 12,
+      "hands": 600
+    },
+    "evaluation": {
+      "hands": 2400,
+      "meanDiffPerHand": 66,
+      "ci95": 220
+    },
+    "weights": {
+      "riskCalm": 1.11,
+      "riskPushing": 43.21,
+      "riskFolding": 2608.31,
+      "pushHan": 2.15,
+      "farPushHan": 9.04,
+      "doraKeep": 1.24,
+      "valueHonorKeep": 0.98,
+      "guestHonor": -0.07,
+      "terminal": 0.81,
+      "dealerRisk": -5.99,
+      "riichiWall": 8.28
+    }
+  }
+}
