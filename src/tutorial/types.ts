@@ -19,6 +19,7 @@ export type TutorialAction =
   | 'tsumo' // 自摸
   | 'flower' // 補花
   | 'pass' // 不要（過）
+  | 'riichi' // 日麻：打出指定的牌宣告立直
 
 export const ACTION_NAMES: Record<TutorialAction, string> = {
   discard: '打牌',
@@ -31,7 +32,11 @@ export const ACTION_NAMES: Record<TutorialAction, string> = {
   tsumo: '自摸',
   flower: '補花',
   pass: '過',
+  riichi: '立直',
 }
+
+/** 日麻的動作名稱（和台麻說法不同的部分）。 */
+export const RIICHI_ACTION_NAMES: Partial<Record<TutorialAction, string>> = { ron: '榮和', kong: '槓' }
 
 export type TutorialEvent =
   /** 別人打出一張牌。lastTile：這是整局最後一張打出的牌。 */
@@ -63,14 +68,16 @@ export interface ActionStep extends StepBase {
   melds?: string[]
   event: TutorialEvent
   expect: TutorialAction
-  /** expect 為 discard 時，要打出哪張牌。 */
+  /** expect 為 discard（或 riichi）時，要打出哪張牌。 */
   discard?: string
   /** expect 為 chow 時，要用手上哪兩張牌。 */
   chowWith?: string
   /** 策略題：測試會用規則引擎確認「喊了會不會變快」和答案一致（吃、碰要變快；過的話喊了也不會變快）。 */
   judge?: boolean
   /** 防守題：一位很可能聽牌的對手，畫面上會顯示他的副露和打出的牌（最後一張是他剛打的）。 */
-  threat?: { seat: Seat; melds: string[]; river: string }
+  threat?: { seat: Seat; melds: string[]; river: string; riichi?: boolean }
+  /** 自己打過的牌（日麻振聽題用）。 */
+  river?: string
   /** 這一步示範的台型名稱，測試會確認胡牌時真的有這個台。 */
   teachesTai?: string
   /** 做對時的說明。 */

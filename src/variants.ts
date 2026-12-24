@@ -39,7 +39,7 @@ export const VARIANTS: readonly VariantInfo[] = [
     subtitle: '立直麻將',
     description: '必須有「役」才能胡，重視防守與讀牌，規則最嚴謹。',
     highlights: ['13 張手牌，4 組面子 + 1 對', '立直、寶牌、振聽', '符數與翻數計分'],
-    available: false,
+    available: true,
     engine: { players: 4, handSize: 13, totalSets: 4, tileCount: 136, hasFlowers: false },
   },
   {

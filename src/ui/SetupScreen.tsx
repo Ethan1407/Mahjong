@@ -19,6 +19,7 @@ import { DecorMenu } from './DecorMenu'
 import { RuleSettings } from './RuleSettings'
 import { Tour, useTour } from './Tour'
 import { diffTai, type TaiTable } from '../engine'
+import { RIICHI_PRESETS } from '../riichi/rules'
 
 export interface GameSettings {
   variant: VariantId
@@ -28,13 +29,28 @@ export interface GameSettings {
   custom: CustomStake
   /** 台數規則：只放和預設不同的台型。 */
   tai: Partial<TaiTable>
+  /** 日麻的規則：預設組合與場數。 */
+  riichi: RiichiSettings
+}
+
+export interface RiichiSettings {
+  preset: string
+  length: 'tonpuu' | 'hanchan'
+}
+
+export const DEFAULT_RIICHI_SETTINGS: RiichiSettings = { preset: 'majsoul', length: 'hanchan' }
+
+/** 日麻設定 → 規則引擎的規則。 */
+export function riichiRulesFrom(s: RiichiSettings) {
+  const preset = RIICHI_PRESETS.find((p) => p.id === s.preset) ?? RIICHI_PRESETS[0]
+  return { ...preset.rules, length: s.length }
 }
 
 const STORAGE_KEY = 'mahjong.settings'
 
 /** 記住上次的選擇（只是方便用，讀不到就用預設值）。 */
 export function loadSettings(): GameSettings {
-  const fallback: GameSettings = { variant: 'taiwan16', difficulty: 'normal', stake: 'free', custom: DEFAULT_CUSTOM, tai: {} }
+  const fallback: GameSettings = { variant: 'taiwan16', difficulty: 'normal', stake: 'free', custom: DEFAULT_CUSTOM, tai: {}, riichi: DEFAULT_RIICHI_SETTINGS }
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Partial<GameSettings> | null
     const variant = VARIANTS.find((v) => v.id === saved?.variant && v.available)?.id ?? fallback.variant
@@ -45,7 +61,11 @@ export function loadSettings(): GameSettings {
       perTai: cleanAmount(Number(saved?.custom?.perTai), DEFAULT_CUSTOM.perTai),
     }
     const tai = saved?.tai && typeof saved.tai === 'object' ? diffTai(saved.tai) : {}
-    return { variant, difficulty, stake, custom, tai }
+    const riichi: RiichiSettings = {
+      preset: RIICHI_PRESETS.find((p) => p.id === saved?.riichi?.preset)?.id ?? DEFAULT_RIICHI_SETTINGS.preset,
+      length: saved?.riichi?.length === 'tonpuu' ? 'tonpuu' : 'hanchan',
+    }
+    return { variant, difficulty, stake, custom, tai, riichi }
   } catch {
     return fallback
   }
@@ -166,7 +186,11 @@ export function SetupScreen({
         </div>
       </section>
 
-      {settings.difficulty !== 'tutorial' && (
+      {settings.difficulty !== 'tutorial' && settings.variant === 'riichi' && (
+        <RiichiRuleSection value={settings.riichi} onChange={(riichi) => setSettings((s) => ({ ...s, riichi }))} />
+      )}
+
+      {settings.difficulty !== 'tutorial' && settings.variant !== 'riichi' && (
         <section aria-labelledby="stake-title">
           <h2 id="stake-title">打多少錢</h2>
           <div className="wallet-box">
@@ -254,7 +278,7 @@ export function SetupScreen({
         </section>
       )}
 
-      {settings.difficulty !== 'tutorial' && (
+      {settings.difficulty !== 'tutorial' && settings.variant !== 'riichi' && (
         <section aria-labelledby="rules-title">
           <h2 id="rules-title">台數規則</h2>
           <p className="section-note">每個地方的家規不同。選一種常見的，或逐項調整；打牌分析、復盤和 AI 解說都會用同一套規則。</p>
@@ -262,7 +286,7 @@ export function SetupScreen({
         </section>
       )}
 
-      {settings.difficulty !== 'tutorial' && (
+      {settings.difficulty !== 'tutorial' && settings.variant !== 'riichi' && (
         <section aria-labelledby="assist-title" data-tour="assist">
           <h2 id="assist-title">輔助功能</h2>
           <p className="section-note">學習用的提示，對局中也可以從右上角的「輔助功能」隨時開關。</p>
@@ -279,5 +303,48 @@ export function SetupScreen({
       </div>
       {tour.open && <Tour id="home" onClose={tour.close} />}
     </main>
+  )
+}
+
+function RiichiRuleSection({ value, onChange }: { value: RiichiSettings; onChange: (v: RiichiSettings) => void }) {
+  const lengths = [
+    { id: 'hanchan', name: '半莊戰', description: '東場、南場各 4 局（連莊另計），最常見的長度。' },
+    { id: 'tonpuu', name: '東風戰', description: '只打東場 4 局，大約半莊的一半時間。' },
+  ] as const
+  return (
+    <section aria-labelledby="riichi-rules-title">
+      <h2 id="riichi-rules-title">日麻規則</h2>
+      <p className="section-note">日麻用點數計分（起始 25000 點），不算籌碼。規則細節見「日本麻將規則」說明文件；打牌建議會用同一套規則。</p>
+      <div className="option-grid stakes" role="radiogroup" aria-label="對局長度">
+        {lengths.map((l) => (
+          <button
+            key={l.id}
+            type="button"
+            role="radio"
+            aria-checked={value.length === l.id}
+            className={`option-card${value.length === l.id ? ' selected' : ''}`}
+            onClick={() => onChange({ ...value, length: l.id })}
+          >
+            <span className="option-title">{l.name}</span>
+            <span className="option-desc">{l.description}</span>
+          </button>
+        ))}
+      </div>
+      <div className="option-grid stakes" role="radiogroup" aria-label="規則組合">
+        {RIICHI_PRESETS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            role="radio"
+            aria-checked={value.preset === p.id}
+            className={`option-card${value.preset === p.id ? ' selected' : ''}`}
+            onClick={() => onChange({ ...value, preset: p.id })}
+          >
+            <span className="option-title">{p.name}</span>
+            <span className="option-desc">{p.note}</span>
+          </button>
+        ))}
+      </div>
+    </section>
   )
 }

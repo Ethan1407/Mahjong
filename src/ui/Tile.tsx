@@ -62,9 +62,13 @@ export interface TileProps {
   mark?: string
   /** 思考提示：建議打的牌上下跳動。 */
   nudge?: boolean
+  /** 日麻的赤寶牌（紅色的五）。tile 傳普通五的牌種。 */
+  red?: boolean
+  /** 日麻立直宣告牌：橫放。 */
+  sideways?: boolean
 }
 
-export function Tile({ tile, back, size = 'md', selected, highlight, dim, onClick, title, tip, dealDelay, note, mark, nudge }: TileProps) {
+export function Tile({ tile, back, size = 'md', selected, highlight, dim, onClick, title, tip, dealDelay, note, mark, nudge, red, sideways }: TileProps) {
   const cls = [
     'tile',
     `tile-${size}`,
@@ -76,10 +80,12 @@ export function Tile({ tile, back, size = 'md', selected, highlight, dim, onClic
     tip && 'tai',
     dealDelay !== undefined && 'deal-in',
     nudge && 'nudge',
+    red && !back && 'aka',
+    sideways && 'sideways',
   ]
     .filter(Boolean)
     .join(' ')
-  const name = back ? '牌背' : tileName(tile!)
+  const name = back ? '牌背' : `${red ? '赤' : ''}${tileName(tile!)}`
   const info = tip ?? note
   const label = [name, mark && `（${mark}）`, info && `（${info}）`].filter(Boolean).join('')
   const content = back ? null : (

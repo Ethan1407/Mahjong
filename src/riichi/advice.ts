@@ -1,0 +1,137 @@
+/**
+ * 日麻的打牌建議：每種打法的向聽數、有效進張、放銃危險度，聽牌時還會算出每一種聽牌有沒有役、大概幾點。
+ *
+ * 推薦的順序：
+ *   有人立直（或副露很多）而且自己還差 2 向聽以上 → 打最安全的牌（棄和）。
+ *   其他情況 → 向聽數低、進張多的；差不多時挑比較安全、不拆寶牌的。
+ */
+import type { Tile } from '../engine'
+import { threatSeats, tileDanger } from './bots'
+import { riichiDiscards, riichiWaits } from './hand'
+import { pointsText, scoreAgari, type AgariContext } from './score'
+import { doraFromIndicator, isRed, kindCounts, kindOf } from './tiles'
+import { riichiVisibleCounts, type RView } from './view'
+
+export interface WaitInfo {
+  kind: Tile
+  /** 還剩幾張（扣掉看得到的）。 */
+  left: number
+  /** 不立直（默聽）榮和有沒有役。 */
+  damaYaku: boolean
+  /** 立直榮和的點數（不算裏寶牌、一發）。 */
+  riichiPoints: string | null
+  /** 默聽榮和的點數。 */
+  damaPoints: string | null
+  /** 牌河裡有自己打過的這種牌（振聽）。 */
+  furiten: boolean
+}
+
+export interface RiichiDiscardAdvice {
+  kind: Tile
+  /** 這種牌對應的實體牌（優先普通的，赤五留著）。 */
+  tile: Tile
+  shanten: number
+  effective: Tile[]
+  effectiveCount: number
+  /** 對有威脅的人的危險度加總（0 = 現物）。 */
+  danger: number
+  /** 打掉會損失幾張寶牌（含赤寶牌）。 */
+  doraLoss: number
+  /** 打掉後聽牌時的每一種聽牌。 */
+  waits: WaitInfo[]
+  /** 可以宣告立直。 */
+  canRiichi: boolean
+}
+
+export interface RiichiAdvice {
+  options: RiichiDiscardAdvice[]
+  /** 推薦打的牌種。 */
+  recommended: Tile
+  /** 推薦的理由（一句話）。 */
+  reason: string
+  /** 有威脅的座位。 */
+  threats: number[]
+  /** 正在棄和。 */
+  folding: boolean
+}
+
+function waitInfo(v: RView, hand: Tile[], kind: Tile, visible: number[], riverKinds: Set<Tile>): WaitInfo {
+  const me = v.seats[v.seat]
+  const winTile = kind
+  const base: AgariContext = {
+    hand: [...hand, winTile],
+    melds: me.melds,
+    winTile,
+    tsumo: false,
+    seatWind: me.wind,
+    roundWind: v.roundWind,
+    riichi: 0,
+    doraIndicators: v.doraIndicators,
+  }
+  const dama = scoreAgari(base, v.rules)
+  const menzen = me.melds.every((m) => m.type === 'ankan')
+  const withRiichi = menzen ? scoreAgari({ ...base, riichi: 1 }, v.rules) : null
+  const dealer = v.seat === v.dealer
+  return {
+    kind,
+    left: Math.max(0, 4 - visible[kind]),
+    damaYaku: dama !== null,
+    damaPoints: dama ? pointsText(dama.base, dealer, false) : null,
+    riichiPoints: withRiichi ? pointsText(withRiichi.base, dealer, false) : null,
+    furiten: riverKinds.has(kind),
+  }
+}
+
+export function riichiAdvice(v: RView): RiichiAdvice | null {
+  const discards = v.legal.filter((a): a is Extract<typeof a, { type: 'discard' }> => a.type === 'discard')
+  if (discards.length === 0) return null
+  const me = v.seats[v.seat]
+  const visible = riichiVisibleCounts(v)
+  const legalKinds = new Set(discards.map((a) => kindOf(a.tile)))
+  const riichiKinds = new Set(discards.filter((a) => a.riichi).map((a) => kindOf(a.tile)))
+  const threats = threatSeats(v)
+  const riverKinds = new Set(me.river.map((r) => kindOf(r.tile)))
+  const doraKinds = v.doraIndicators.map(doraFromIndicator)
+  const base = riichiDiscards(kindCounts(v.hand), me.melds.length, visible).filter((o) => legalKinds.has(o.kind))
+  const options: RiichiDiscardAdvice[] = base.map((o) => {
+    const phys = discards.filter((a) => kindOf(a.tile) === o.kind && !a.riichi).map((a) => a.tile)
+    const tile = phys.find((t) => !isRed(t)) ?? phys[0]
+    const rest = [...v.hand]
+    rest.splice(rest.indexOf(tile), 1)
+    const waits = o.shanten === 0 ? riichiWaits(kindCounts(rest), me.melds.length).map((k) => waitInfo(v, rest, k, visible, new Set([...riverKinds, o.kind]))) : []
+    return {
+      kind: o.kind,
+      tile,
+      shanten: o.shanten,
+      effective: o.effective,
+      effectiveCount: o.effectiveCount,
+      danger: threats.reduce((a, s) => a + tileDanger(v, s, o.kind, visible), 0),
+      doraLoss: doraKinds.filter((k) => k === o.kind).length + (isRed(tile) ? 1 : 0),
+      waits,
+      canRiichi: riichiKinds.has(o.kind),
+    }
+  })
+  const best = options[0]
+  const folding = me.riichi === 0 && threats.length > 0 && best.shanten >= 2
+  let pick = best
+  let reason: string
+  if (me.riichi > 0) {
+    reason = '立直後只能摸切（除非自摸或暗槓）。'
+  } else if (folding) {
+    pick = [...options].sort((a, b) => a.danger - b.danger || a.shanten - b.shanten || b.effectiveCount - a.effectiveCount)[0]
+    reason = pick.danger === 0 ? '有人立直、你還差很多：打現物（他打過的牌）最安全，先別放銃。' : '有人立直、你還差很多：挑最不容易放銃的牌。'
+  } else {
+    // 向聽數相同、進張差不多（至少 85%）時：寶牌留著、挑安全的
+    const close = options.filter((o) => o.shanten === best.shanten && o.effectiveCount >= best.effectiveCount * 0.85)
+    pick = close.sort((a, b) => a.doraLoss - b.doraLoss || (threats.length > 0 ? a.danger - b.danger : 0) || b.effectiveCount - a.effectiveCount)[0]
+    if (pick.shanten === 0) {
+      const w = pick.waits
+      const left = w.reduce((a, x) => a + x.left, 0)
+      const furiten = w.some((x) => x.furiten)
+      reason = `打這張就聽牌，聽 ${w.length} 種、還剩 ${left} 張。${furiten ? '但你打過其中一種，是振聽，只能自摸。' : w.every((x) => !x.damaYaku) ? '沒有役，要立直（或門前自摸）才能和。' : ''}`
+    } else {
+      reason = `打這張後 ${pick.shanten} 向聽，有效進張 ${pick.effectiveCount} 張，是最快的打法。`
+    }
+  }
+  return { options, recommended: pick.kind, reason, threats, folding }
+}

@@ -1,0 +1,175 @@
+/* 日麻牌桌：沿用 table.css 的版面，這裡只放日麻才有的東西 */
+
+/* 赤寶牌：數字和花色都是紅的，右上角一個紅點 */
+.tile.aka .tile-num,
+.tile.aka .tile-suit {
+  color: var(--man);
+}
+.tile.aka::after {
+  content: '';
+  position: absolute;
+  top: calc(var(--w) * 0.08);
+  right: calc(var(--w) * 0.1);
+  width: calc(var(--w) * 0.16);
+  height: calc(var(--w) * 0.16);
+  border-radius: 50%;
+  background: var(--man);
+}
+
+/* 橫放的牌（立直宣告牌、鳴牌拿來的那張） */
+.tile.sideways {
+  transform: rotate(90deg);
+  margin: 0 calc(var(--w) * 0.18);
+}
+
+.riichi-river {
+  max-width: calc(6 * 24px);
+}
+
+.riichi-stick {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #1b1b1b;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.dora-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+.dora-label {
+  font-size: 0.72rem;
+  color: var(--felt-muted);
+}
+.dora-tiles {
+  display: inline-flex;
+  gap: 2px;
+}
+.sticks {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 4px;
+  font-size: 0.78rem;
+  color: var(--felt-muted);
+}
+
+/* 出牌建議 */
+.riichi-hint {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 14px);
+  transform: translateX(-50%);
+  z-index: 15;
+  width: min(520px, calc(100vw - 24px));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--felt-panel);
+  color: var(--felt-text);
+  font-size: 0.85rem;
+}
+.riichi-hint-title {
+  margin: 0 0 4px;
+}
+.riichi-hint-title strong {
+  color: var(--gold);
+}
+.riichi-hint-reason {
+  margin: 4px 0;
+  color: var(--felt-muted);
+}
+.riichi-waits {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.riichi-waits li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.riichi-options {
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+.riichi-options th,
+.riichi-options td {
+  padding: 1px 8px;
+  text-align: center;
+}
+.riichi-options tr.rec td {
+  color: var(--gold);
+  font-weight: 700;
+}
+
+/* 結算 */
+.riichi-result {
+  max-height: 90vh;
+  overflow: auto;
+}
+.riichi-win + .riichi-win {
+  border-top: 1px solid var(--tile-edge);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+.riichi-result .result-hand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 1px;
+  margin-bottom: 8px;
+}
+.riichi-result .win-tile {
+  margin: 0 8px 0 6px;
+}
+.riichi-result .meld {
+  margin-left: 6px;
+}
+.fu-note,
+.ura-line {
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+.ura-line {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.riichi-result .payments li {
+  display: flex;
+  gap: 10px;
+}
+.riichi-result .payments li.me {
+  font-weight: 700;
+}
+.riichi-result .payments .pos {
+  color: var(--sou);
+}
+.riichi-result .payments .neg {
+  color: var(--man);
+}
+
+/* 鳴牌選項浮在座位標籤上面 */
+.riichi-page .claim-choices {
+  z-index: 30;
+}
+.riichi-page .seat-bottom .seat-badge {
+  position: relative;
+  z-index: 1;
+}
+
+/* 日麻的點數很重要：手機上也顯示 */
+@media (max-width: 640px) {
+  .riichi-page .seat-score {
+    display: inline;
+  }
+}

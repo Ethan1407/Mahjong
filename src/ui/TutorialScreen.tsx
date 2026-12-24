@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { parseTiles, type Tile as TileId } from '../engine'
 import {
   ACTION_NAMES,
+  RIICHI_ACTION_NAMES,
   LEVEL_NAMES,
   SEAT_NAMES,
   lessonsFor,
@@ -49,6 +50,7 @@ export function TutorialScreen({ variant, onExit }: { variant: VariantId; onExit
     const lesson = lessons[current]
     return (
       <LessonPlayer
+        variant={variant}
         key={lesson.id}
         lesson={lesson}
         hasNext={current + 1 < lessons.length}
@@ -112,12 +114,14 @@ interface Feedback {
 }
 
 function LessonPlayer({
+  variant,
   lesson,
   hasNext,
   onFinish,
   onNext,
   onBack,
 }: {
+  variant: VariantId
   lesson: Lesson
   hasNext: boolean
   onFinish: () => void
@@ -193,6 +197,7 @@ function LessonPlayer({
       ) : (
         <ActionStepView
           key={stepIdx}
+          variant={variant}
           step={step}
           feedback={feedback}
           onAnswer={(fb) => setFeedback(fb)}
@@ -213,11 +218,13 @@ function eventText(step: ActionStep): string {
 }
 
 function ActionStepView({
+  variant,
   step,
   feedback,
   onAnswer,
   onNext,
 }: {
+  variant: VariantId
   step: ActionStep
   feedback: Feedback | null
   onAnswer: (fb: Feedback) => void
@@ -229,23 +236,43 @@ function ActionStepView({
   const isDraw = step.event.type === 'draw'
   const solved = feedback?.ok === true
 
+  const riichi = variant === 'riichi'
+  const [riichiMode, setRiichiMode] = useState(false)
+  const label = (a: TutorialAction) => (riichi ? (RIICHI_ACTION_NAMES[a] ?? ACTION_NAMES[a]) : ACTION_NAMES[a])
   const buttons: TutorialAction[] =
     step.event.type === 'draw'
-      ? ['tsumo', 'ankan', 'kakan', 'flower']
+      ? riichi
+        ? ['tsumo', 'riichi', 'ankan']
+        : ['tsumo', 'ankan', 'kakan', 'flower']
       : step.event.type === 'kakan'
         ? ['ron', 'pass']
         : ['ron', 'pung', 'kong', 'chow', 'pass']
 
   const answer = (action: TutorialAction, tile?: TileId) => {
     if (solved) return
-    const ok = action === step.expect && (action !== 'discard' || tile === parseTiles(step.discard!)[0])
+    // 立直：先按「立直」，再點要打的牌
+    if (action === 'riichi' && tile === undefined) {
+      setRiichiMode((m) => !m)
+      return
+    }
+    if (action === 'discard' && riichiMode) action = 'riichi'
+    const needsTile = action === 'discard' || action === 'riichi'
+    const ok = action === step.expect && (!needsTile || tile === parseTiles(step.discard!)[0])
     onAnswer({ ok, text: ok ? step.success : step.hint })
   }
 
   return (
     <>
       <div className="tutorial-board">
-        {step.threat && <ThreatView threat={step.threat} />}
+        {step.threat && <ThreatView threat={step.threat} handSize={riichi ? 13 : 16} />}
+        {step.river && (
+          <div className="tutorial-river">
+            <span className="tutorial-river-label">你打過的牌</span>
+            {parseTiles(step.river).map((t, i) => (
+              <Tile key={i} tile={t} size="xs" />
+            ))}
+          </div>
+        )}
         <div className="tutorial-event">
           <span>{eventText(step)}</span>
           <Tile tile={eventTile} size="md" highlight />
@@ -274,13 +301,21 @@ function ActionStepView({
         {!solved && (
           <div className="action-bar">
             {buttons.map((a) => (
-              <button key={a} type="button" className={a === 'ron' || a === 'tsumo' ? 'action win' : 'action'} onClick={() => answer(a)}>
-                {ACTION_NAMES[a]}
+              <button
+                key={a}
+                type="button"
+                className={a === 'ron' || a === 'tsumo' ? 'action win' : a === 'riichi' && riichiMode ? 'action primary' : 'action'}
+                aria-pressed={a === 'riichi' ? riichiMode : undefined}
+                onClick={() => answer(a)}
+              >
+                {a === 'riichi' && riichiMode ? '取消立直' : label(a)}
               </button>
             ))}
           </div>
         )}
-        {isDraw && !solved && <p className="tutorial-tip">也可以點一張牌直接打出去。</p>}
+        {isDraw && !solved && (
+          <p className="tutorial-tip">{riichiMode ? '立直：點要打出去的那張牌。' : riichi ? '點一張牌直接打出去；要立直就先按「立直」再點牌。' : '也可以點一張牌直接打出去。'}</p>
+        )}
       </div>
 
       {feedback && (
@@ -301,15 +336,15 @@ function ActionStepView({
 }
 
 /** 防守題：一位很可能聽牌的對手（副露和打出的牌，最後一張是他剛打的）。 */
-function ThreatView({ threat }: { threat: NonNullable<ActionStep['threat']> }) {
+function ThreatView({ threat, handSize }: { threat: NonNullable<ActionStep['threat']>; handSize: number }) {
   const river = parseTiles(threat.river)
-  const handLeft = 16 - threat.melds.length * 3
+  const handLeft = handSize - threat.melds.length * 3
   return (
     <div className="tutorial-threat" aria-label={`${SEAT_NAMES[threat.seat]}的牌`}>
       <div className="tutorial-threat-head">
         <strong>{SEAT_NAMES[threat.seat]}</strong>
         <span>
-          吃碰了 {threat.melds.length} 組，手上只剩 {handLeft} 張
+          {threat.riichi ? '已經立直' : `吃碰了 ${threat.melds.length} 組，手上只剩 ${handLeft} 張`}
         </span>
       </div>
       <div className="melds">
