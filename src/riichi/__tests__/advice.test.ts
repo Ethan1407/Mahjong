@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { standaloneRiichiView } from '../../recognize/riichiHand'
 import { getRiichiView, parseRiichi as p, riichiAdvice, riichiTileSet, startRiichiRound, type RRoundState, type Tile } from '..'
 
 /** 莊家（座位 0）配牌 13 張 + 第一張摸 draw，其他人隨便。 */
@@ -36,5 +37,22 @@ describe('日麻出牌建議', () => {
     expect(a.folding).toBe(true)
     expect(a.recommended).toBe(p('4m')[0])
     expect(a.options.find((o) => o.kind === p('4m')[0])!.danger).toBe(0)
+  })
+
+  it('一向聽：進張少一點但之後容易變好形時，建議那張並說明', () => {
+    const v = standaloneRiichiView({ hand: p('235677889m 35p 345s'), melds: [], doraIndicators: [], kita: [], seatWind: 1, roundWind: 0, players: 4 })
+    const a = riichiAdvice(v)!
+    expect(a.options[0].kind).toBe(p('5m')[0])
+    expect(a.recommended).toBe(p('3p')[0])
+    expect(a.reason).toContain('好形')
+  })
+
+  it('聽牌：張數最多的打法會振聽時，建議不振聽的打法', () => {
+    const v = standaloneRiichiView({ hand: p('123m 456m 789p 11z 346s'), melds: [], doraIndicators: [], kita: [], seatWind: 1, roundWind: 0, players: 4 })
+    expect(riichiAdvice(v)!.recommended).toBe(p('6s')[0])
+    v.seats[0] = { ...v.seats[0], river: [{ tile: p('2s')[0], claimed: false, riichi: false, tsumogiri: false }] }
+    const a = riichiAdvice(v)!
+    expect(a.recommended).toBe(p('3s')[0])
+    expect(a.reason).toContain('振聽')
   })
 })

@@ -4,11 +4,14 @@
  * 推薦的順序：
  *   有人立直（或副露很多）而且自己還差 2 向聽以上 → 打最安全的牌（棄和）。
  *   其他情況 → 向聽數低、進張多的；差不多時挑比較安全、不拆寶牌的。
+ *   沒有威脅時和困難機器人一樣（bots.ts 的 HARD_TWEAKS）：
+ *     聽牌 → 比較每一種打法的「聽牌剩幾張 × 和了點數」（沒役算 0、振聽打折），不只看張數；
+ *     一向聽 → 進張不要差太多（6 成以上）的打法裡，挑摸到進張後比較容易變成好形聽牌的。
  * 三麻可以拔北時，建議先拔北（kita = true），拔完補牌後再看打哪張。
  * 包牌：會讓別人碰了確定大三元、大四喜的牌（paoSeat），同向聽數有別的牌可以打就不建議。
  */
 import type { Tile } from '../engine'
-import { paoRiskSeat, shouldKita, threatSeats, tileDanger } from './bots'
+import { paoRiskSeat, shapeValue, shouldKita, tenpaiValue, threatSeats, tileDanger } from './bots'
 import { riichiDiscards, riichiWaits } from './hand'
 import { pointsText, scoreAgari, type AgariContext } from './score'
 import { doraFromIndicator, isRed, kindCounts, kindOf, tileName } from './tiles'
@@ -141,16 +144,34 @@ export function riichiAdvice(v: RView): RiichiAdvice | null {
   } else if (folding) {
     pick = [...options].sort((a, b) => paoLast(a, b) || a.danger - b.danger || a.shanten - b.shanten || b.effectiveCount - a.effectiveCount)[0]
     reason = pick.danger === 0 ? '有人立直、你還差很多：打現物（他打過的牌）最安全，先別放銃。' : '有人立直、你還差很多：挑最不容易放銃的牌。'
+  } else if (me.riichi === 0 && threats.length === 0 && best.shanten === 0) {
+    // 聽牌：每一種打法的期望點數（剩幾張 × 點數，沒役算 0、振聽打折）
+    const most = options.filter((o) => o.shanten === 0).sort((a, b) => b.effectiveCount - a.effectiveCount)[0]
+    const valued = options.filter((o) => o.shanten === 0).map((o) => ({ o, value: tenpaiValue(v, o, visible) }))
+    pick = valued.sort((a, b) => paoLast(a.o, b.o) || b.value - a.value || b.o.effectiveCount - a.o.effectiveCount)[0].o
+    reason = tenpaiReason(pick)
+    if (pick.kind !== most.kind && pick.effectiveCount < most.effectiveCount) {
+      const mostFuriten = most.waits.some((x) => x.furiten)
+      reason += mostFuriten
+        ? `打${tileName(most.kind)}聽的張數比較多，但會振聽、只能自摸；這張雖然少一點，可以榮和。`
+        : `打${tileName(most.kind)}聽的張數比較多，但點數比較低（或沒有役）；算起來這張的期望點數比較高。`
+    }
+  } else if (me.riichi === 0 && threats.length === 0 && best.shanten === 1) {
+    // 一向聽：進張不要差太多的打法裡，挑之後比較容易變成好形聽牌的
+    const cands = options.filter((o) => o.shanten === 1 && o.effectiveCount >= best.effectiveCount * 0.6)
+    const scored = cands.map((o) => ({ o, shape: shapeValue(v, o, visible) }))
+    pick = scored.sort((a, b) => paoLast(a.o, b.o) || b.shape - a.shape || a.o.doraLoss - b.o.doraLoss || b.o.effectiveCount - a.o.effectiveCount)[0].o
+    reason =
+      pick.effectiveCount < best.effectiveCount
+        ? `打這張後 1 向聽，有效進張 ${pick.effectiveCount} 張（最多是 ${best.effectiveCount} 張），但摸到進張後比較容易變成兩面之類的好形聽牌。`
+        : `打這張後 1 向聽，有效進張 ${pick.effectiveCount} 張，是最快的打法。`
   } else {
     // 向聽數相同、進張差不多（至少 85%）時：寶牌留著、挑安全的
     // 會被包牌的牌：同向聽數有別的牌可以打就不打
     const close = options.filter((o) => o.shanten === best.shanten && (o.effectiveCount >= best.effectiveCount * 0.85 || (best.paoSeat !== null && o.paoSeat === null)))
     pick = close.sort((a, b) => paoLast(a, b) || a.doraLoss - b.doraLoss || (threats.length > 0 ? a.danger - b.danger : 0) || b.effectiveCount - a.effectiveCount)[0]
     if (pick.shanten === 0) {
-      const w = pick.waits
-      const left = w.reduce((a, x) => a + x.left, 0)
-      const furiten = w.some((x) => x.furiten)
-      reason = `打這張就聽牌，聽 ${w.length} 種、還剩 ${left} 張。${furiten ? '但你打過其中一種，是振聽，只能自摸。' : w.every((x) => !x.damaYaku) ? '沒有役，要立直（或門前自摸）才能和。' : ''}`
+      reason = tenpaiReason(pick)
     } else {
       reason = `打這張後 ${pick.shanten} 向聽，有效進張 ${pick.effectiveCount} 張，是最快的打法。`
     }
@@ -159,4 +180,11 @@ export function riichiAdvice(v: RView): RiichiAdvice | null {
   if (risky && pick.paoSeat === null && me.riichi === 0) reason = `別打${tileName(risky.kind)}：${PAO_REASON(v, risky.paoSeat!, risky.kind)}${reason}`
   if (kita) reason = '先拔北：北是寶牌，拔出去多 1 翻，還能從嶺上補一張牌。補牌後再決定打哪張。'
   return { options, recommended: pick.kind, reason, threats, folding, kita }
+}
+
+function tenpaiReason(pick: RiichiDiscardAdvice): string {
+  const w = pick.waits
+  const left = w.reduce((a, x) => a + x.left, 0)
+  const furiten = w.some((x) => x.furiten)
+  return `打這張就聽牌，聽 ${w.length} 種、還剩 ${left} 張。${furiten ? '但你打過其中一種，是振聽，只能自摸。' : w.every((x) => !x.damaYaku) ? '沒有役，要立直（或門前自摸）才能和。' : ''}`
 }

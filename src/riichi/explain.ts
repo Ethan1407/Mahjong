@@ -186,7 +186,7 @@ export const RIICHI_SYSTEM_PROMPT = `你是日本麻將（立直麻將）的教�
 - 如果 sanma 是 true，這是三人麻將：沒有二到八萬、不能吃，北可以拔出來當北寶。
 - 如果 kind 是 claim，這一手是「別人打出一張牌，要不要吃、碰、槓」：choices 列出每一種選擇（之後的向聽數、進張、要再打哪張、還能做的役、會不會失去門前）。
 - winPct 是把看不到的牌隨機模擬很多次估計的和了率（百分比），avgPoints 是和了時平均拿幾點；是 null 就是沒有模擬，不要提。這是估計值，適合拿來比較打法。
-- 向聽數 0 代表聽牌，-1 代表和牌。「fastest」是牌效最好的打法，「recommended」是綜合考慮安全度和寶牌的建議，兩者可能不同。
+- 向聽數 0 代表聽牌，-1 代表和牌。「fastest」是牌效最好的打法，「recommended」是綜合考慮安全度、寶牌、之後會不會變好形、聽牌的點數與振聽的建議，兩者可能不同。
 - 不要用標題、條列或 Markdown，直接寫一段話。`
 
 export const riichiUserMessage = (f: RiichiFacts) => `<facts>\n${JSON.stringify(f, null, 2)}\n</facts>\n\n請解說這一手。`

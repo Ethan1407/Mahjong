@@ -406,6 +406,11 @@ export function tenpaiValue(v: RView, o: RiichiDiscardOption, visible: number[])
   return furiten ? value * 0.4 : value
 }
 
+/** 一向聽打 o 之後的好形程度：每一種進張剩幾張 × 摸到後能聽幾張，加總（出牌建議也用）。 */
+export function shapeValue(v: RView, o: RiichiDiscardOption, visible: number[]): number {
+  return shapeScore(kindCounts(v.hand), o, v.seats[v.seat].melds.length, visible, v.avail)
+}
+
 /** 一向聽打掉 o 之後：每一種進張（剩幾張）× 摸到後能聽的張數，加總。 */
 function shapeScore(counts: number[], o: RiichiDiscardOption, meldCount: number, visible: number[], avail: readonly boolean[] | undefined): number {
   const x = [...counts]
