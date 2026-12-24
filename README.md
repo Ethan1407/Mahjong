@@ -132,7 +132,8 @@ src/
   mistakeStats.ts  錯誤統計：每局結束自動復盤，累計各類型失誤（最近 20 局、當莊與否），顯示在個人中心
   explain/         AI 解說：事實、模板解說、提示詞、檢查、流程
   recognize/       截圖辨識手牌：AI 回傳格式與檢查（parse.ts；日麻 riichiParse.ts）、單手牌分析（analyzeHand.ts；日麻 riichiHand.ts）
-  style.ts         玩家風格分析：從牌譜比較你和同桌機器人的攻守、吃碰、速度（個人中心）
+  style.ts         玩家風格分析：從牌譜比較你和同桌機器人的攻守、吃碰、速度（個人中心）；差距要超過用局數估計的誤差才下結論
+  stats.ts         風格分析共用的統計：兩個比例的差距是否明顯（台麻、日麻共用）
   analysis/        打牌分析（discardAnalysis.ts：每張牌的效率、機會成本、放槍風險、他人需求）、吃碰建議（claimAnalysis.ts：喊和不喊的比較與模擬）、聽牌提示（tenpaiAnalysis.ts）、對局復盤、失誤分級與錯誤類型（review.ts）、復盤畫面的逐手格（replayFrames.ts）、蒙地卡羅胡牌機率（winOdds.ts，畫面上在 Web Worker 執行）、台數提示與台型說明（taiGlossary.ts）
   engine/          規則引擎（純 TypeScript，不依賴畫面）
     tiles.ts       牌的定義與工具

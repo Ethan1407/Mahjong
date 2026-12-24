@@ -27,10 +27,17 @@ describe('玩家風格分析', { timeout: 60_000 }, () => {
   })
 
   it('完全不防守的玩家會被看出是進攻型（或放槍偏多）', () => {
-    // 簡單機器人只看牌效、不防守
-    const report = analyzeStyle(records(botFor('easy'), 40, 5000))!
-    expect(report.hands).toBe(40)
+    // 簡單機器人只看牌效、不防守（差距要超過用局數估計的誤差，所以要打夠多局）
+    const report = analyzeStyle(records(botFor('easy'), 100, 5000))!
+    expect(report.hands).toBe(100)
     expect(report.me.pushes / report.me.pressured).toBeGreaterThan(report.bots.pushes / report.bots.pressured)
     expect(report.traits.map((t) => t.label)).toEqual(expect.arrayContaining([expect.stringMatching(/進攻|放槍偏多|硬拚/)]))
+  })
+
+  it('同樣強度的玩家不會被下攻守的結論（局數少時的差距只算待觀察）', () => {
+    const report = analyzeStyle(records(botFor('hard'), 40, 8000))!
+    const labels = report.traits.map((t) => t.label)
+    expect(labels.some((l) => /進攻|防守型|放槍偏多|硬拚/.test(l))).toBe(false)
+    expect(report.me.pressuredHands).toBeLessThanOrEqual(report.me.hands)
   })
 })
