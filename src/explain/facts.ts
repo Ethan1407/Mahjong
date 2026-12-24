@@ -9,11 +9,17 @@ import { replayRound, type RoundRecord, type RoundState, type Seat } from '../ga
 import type { DangerLevel } from '../ai'
 import { CATEGORY_HINTS, CATEGORY_NAMES, SEVERITY_NAMES, reviewRound, type ReviewedDecision, type Severity } from '../analysis/review'
 import type { WinOdds } from '../analysis/winOdds'
+import { claimLabel, sameClaim } from '../analysis/claimAnalysis'
 
 /** 比較表最多列幾種打法（你打的那張一定會列）。 */
 export const FACT_OPTIONS = 5
 
-const RISK_TEXT: Record<DangerLevel, string> = { safe: '很低', low: '低', mid: '中', high: '高' }
+const RISK_TEXT: Record<DangerLevel, string> = {
+  safe: '很低',
+  low: '低',
+  mid: '中',
+  high: '高',
+}
 
 export interface OptionFact {
   tile: string
@@ -33,10 +39,30 @@ export interface OptionFact {
   recommended: boolean
 }
 
+/** 吃碰的一種選擇（吃、碰、槓或不喊）。 */
+export interface ClaimFact {
+  /** 「吃三萬四萬五萬」「碰紅中」「不喊」 */
+  choice: string
+  /** 選了之後幾向聽（0 = 聽牌）。 */
+  shanten: number
+  effective: number
+  /** 吃碰之後要打的牌（槓、不喊時為 null）。 */
+  thenDiscard: string | null
+  /** 碰出來確定有的台。 */
+  gainedTai: string[]
+  /** 會失去門清。 */
+  losesMenqing: boolean
+  /** 模擬的胡牌機率（百分比，整數）與平均台數（一位小數）；沒有模擬時為 null。 */
+  winPct: number | null
+  avgTai: number | null
+  chosen: boolean
+  recommended: boolean
+}
+
 export interface ExplainFacts {
   /** 第幾巡。 */
   turn: number
-  kind: 'discard' | 'pass-win'
+  kind: 'discard' | 'pass-win' | 'claim'
   /** 你的暗手（打牌前）。 */
   hand: string[]
   /** 你打的牌；放過胡牌時為 null。 */
@@ -50,8 +76,18 @@ export interface ExplainFacts {
   defensive: boolean
   recommendation: { tile: string | null; reason: string } | null
   options: OptionFact[]
+  /** 吃碰的時候：別人打出的牌、誰打的、每一種選擇（不是吃碰時為 null）。 */
+  claim: {
+    tile: string
+    from: string
+    menqingTai: number
+    threat: boolean
+    choices: ClaimFact[]
+  } | null
   wallLeft: number
 }
+
+const REL = ['你', '下家', '對家', '上家']
 
 const pct = (x: number) => Math.round(x * 100)
 
@@ -80,6 +116,30 @@ export function buildFacts(d: ReviewedDecision, before: RoundState, seat: Seat, 
       }
     })
   }
+  const c = d.claim
+  const claim: ExplainFacts['claim'] = c
+    ? {
+        tile: tileName(c.tile),
+        from: REL[(c.from - seat + 4) % 4],
+        menqingTai: c.menqingTai,
+        threat: c.threat !== null,
+        choices: c.options.map((o, i) => {
+          const od = d.claimOdds?.[i]
+          return {
+            choice: claimLabel(o, c.tile),
+            shanten: o.shanten,
+            effective: o.effectiveCount,
+            thenDiscard: o.discard === null ? null : tileName(o.discard),
+            gainedTai: o.gainedTai.map((t) => t.name),
+            losesMenqing: o.kind !== 'pass' && o.losesMenqing && c.menqingTai > 0,
+            winPct: od ? pct(od.winRate) : null,
+            avgTai: od && od.avgTai !== null ? Math.round(od.avgTai * 10) / 10 : null,
+            chosen: sameClaim(o.action, d.action),
+            recommended: i === c.recommended,
+          }
+        }),
+      }
+    : null
   return {
     turn: d.turn,
     kind: d.kind,
@@ -88,10 +148,24 @@ export function buildFacts(d: ReviewedDecision, before: RoundState, seat: Seat, 
     severity: d.severity,
     severityName: SEVERITY_NAMES[d.severity],
     issues: d.issues.map((i) => i.text),
-    categories: d.categories.map((c) => ({ name: CATEGORY_NAMES[c], hint: CATEGORY_HINTS[c] })),
+    categories: d.categories.map((c) => ({
+      name: CATEGORY_NAMES[c],
+      hint: CATEGORY_HINTS[c],
+    })),
     defensive: d.defensive,
-    recommendation: a ? { tile: a.recommendation.tile === null ? null : tileName(a.recommendation.tile), reason: a.recommendation.reason } : null,
+    recommendation: a
+      ? {
+          tile: a.recommendation.tile === null ? null : tileName(a.recommendation.tile),
+          reason: a.recommendation.reason,
+        }
+      : c
+        ? {
+            tile: null,
+            reason: `${claimLabel(c.options[c.recommended], c.tile)}：${c.reason}`,
+          }
+        : null,
     options,
+    claim,
     wallLeft: before.wall.drawable,
   }
 }

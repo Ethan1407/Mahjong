@@ -125,3 +125,32 @@ describe('AI 解說流程', () => {
     await expect(explainStep('nope', null)).rejects.toBeInstanceOf(ExplainInputError)
   })
 })
+
+describe('吃碰的解說', () => {
+  // 找一局座位 0 有吃碰選擇的牌譜
+  const found = (() => {
+    for (let seed = 1; seed < 200; seed++) {
+      const r = sampleRound(seed)
+      const d = r.review.decisions.find((x) => x.kind === 'claim')
+      if (d) return { ...r, d }
+    }
+    throw new Error('找不到有吃碰選擇的牌局')
+  })()
+  const f = factsFromRecord(found.record, found.d.stepIndex, 0)
+
+  it('事實列出每一種選擇，標出你的選擇和建議，並附上模擬', () => {
+    expect(f.kind).toBe('claim')
+    expect(f.claim).not.toBeNull()
+    expect(f.claim!.choices.filter((c) => c.chosen)).toHaveLength(1)
+    expect(f.claim!.choices.filter((c) => c.recommended)).toHaveLength(1)
+    expect(f.claim!.choices.at(-1)!.choice).toBe('不喊')
+    expect(f.claim!.choices.every((c) => c.winPct !== null)).toBe(true)
+    expect(f.recommendation?.reason).toBeTruthy()
+  })
+
+  it('模板解說通過檢查', () => {
+    const text = templateExplanation(f)
+    expect(text).toContain(f.claim!.tile)
+    expect(checkExplanation(text, f)).toMatchObject({ ok: true })
+  })
+})

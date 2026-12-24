@@ -15,7 +15,7 @@ import { DecorMenu } from './DecorMenu'
 import { Tile } from './Tile'
 import './table.css'
 
-const LEVELS: LessonLevel[] = ['intro', 'basic', 'advanced']
+const LEVELS: LessonLevel[] = ['intro', 'basic', 'advanced', 'strategy']
 const STORAGE_KEY = 'mahjong.tutorial.done'
 
 function loadDone(): Set<string> {
@@ -67,7 +67,7 @@ export function TutorialScreen({ variant, onExit }: { variant: VariantId; onExit
           <DecorMenu />
         </div>
         <h1>{v.name}教學</h1>
-        <p>從入門開始，一步一步學會打牌。完成的課程會打勾。</p>
+        <p>從入門開始，一步一步學會打牌；學會規則之後，「打牌策略」教你怎麼打得更好。完成的課程會打勾。</p>
       </header>
       {lessons.length === 0 && <p className="section-note">這個玩法的教學還在準備中。</p>}
       {LEVELS.map((level) => {
@@ -245,6 +245,7 @@ function ActionStepView({
   return (
     <>
       <div className="tutorial-board">
+        {step.threat && <ThreatView threat={step.threat} />}
         <div className="tutorial-event">
           <span>{eventText(step)}</span>
           <Tile tile={eventTile} size="md" highlight />
@@ -296,5 +297,36 @@ function ActionStepView({
         </div>
       )}
     </>
+  )
+}
+
+/** 防守題：一位很可能聽牌的對手（副露和打出的牌，最後一張是他剛打的）。 */
+function ThreatView({ threat }: { threat: NonNullable<ActionStep['threat']> }) {
+  const river = parseTiles(threat.river)
+  const handLeft = 16 - threat.melds.length * 3
+  return (
+    <div className="tutorial-threat" aria-label={`${SEAT_NAMES[threat.seat]}的牌`}>
+      <div className="tutorial-threat-head">
+        <strong>{SEAT_NAMES[threat.seat]}</strong>
+        <span>
+          吃碰了 {threat.melds.length} 組，手上只剩 {handLeft} 張
+        </span>
+      </div>
+      <div className="melds">
+        {threat.melds.map((m, i) => (
+          <span className="meld" key={i}>
+            {parseTiles(m).map((t, k) => (
+              <Tile key={k} tile={t} size="sm" />
+            ))}
+          </span>
+        ))}
+      </div>
+      <div className="tutorial-river">
+        <span className="tutorial-river-label">打出的牌</span>
+        {river.map((t, i) => (
+          <Tile key={i} tile={t} size="xs" highlight={i === river.length - 1} note={i === river.length - 1 ? '剛打出' : undefined} />
+        ))}
+      </div>
+    </div>
   )
 }

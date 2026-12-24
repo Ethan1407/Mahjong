@@ -907,6 +907,38 @@ span.hint-risk-why {
   gap: 10px;
   font-weight: 600;
 }
+/* 防守題：可能聽牌的對手（副露、打出的牌） */
+.tutorial-threat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(230, 80, 70, 0.6);
+  background: rgba(0, 0, 0, 0.18);
+}
+.tutorial-threat-head {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 0.9rem;
+}
+.tutorial-threat-head strong {
+  color: #f08a80;
+}
+.tutorial-river {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+.tutorial-river-label {
+  margin-right: 6px;
+  font-size: 0.8rem;
+  color: var(--felt-muted);
+}
 .tutorial-tip {
   margin: 0;
   font-size: 0.85rem;
@@ -2901,4 +2933,64 @@ span.hint-risk-why {
 .tai-name[data-tip]:focus-visible {
   outline: none;
   filter: brightness(1.08);
+}
+
+/* ─────────────────────────── 吃碰建議（ClaimHint.tsx） ─────────────────────────── */
+/* 建議的那個按鈕：金色外框 */
+.action.suggested {
+  box-shadow:
+    0 0 0 2px var(--gold),
+    0 0 10px rgba(242, 184, 75, 0.45);
+}
+/* 選擇框裡有建議時，框子寬一點，建議區佔滿一整行 */
+.claim-choices:has(.claim-hint) {
+  width: min(600px, calc(100vw - 24px));
+}
+.claim-hint {
+  flex-basis: 100%;
+  min-width: 0;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--felt-text);
+}
+.claim-hint p {
+  margin: 0 0 6px;
+}
+.claim-hint-rec strong {
+  color: var(--gold);
+  margin: 0 2px;
+}
+.claim-hint-warn {
+  color: #f6a04b;
+}
+.claim-hint .compare-table tbody tr {
+  cursor: default;
+}
+.claim-hint .compare-table {
+  display: block;
+  overflow-x: auto;
+}
+.claim-choice-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.claim-notes {
+  white-space: normal;
+  min-width: 8em;
+}
+.claim-hint-foot {
+  margin: 6px 0 0;
+  font-size: 0.75rem;
+}
+
+/* 首次進入導覽要框起來的元素外包一層（不影響排版） */
+.tour-anchor {
+  display: inline-flex;
+}
+.assist-tour {
+  margin-top: 8px;
 }

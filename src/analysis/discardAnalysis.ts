@@ -59,7 +59,7 @@ export interface DiscardAnalysis {
 }
 
 /** 機器人理由裡用「東家」這種門風稱呼，換成你習慣的「下家、對家、上家」。 */
-function renameSeats(text: string, view: PlayerView, seatName: (seat: number) => string): string {
+export function renameSeats(text: string, view: PlayerView, seatName: (seat: number) => string): string {
   let out = text
   for (const sv of view.seats) {
     if (sv.seat === view.seat) continue

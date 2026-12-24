@@ -15,9 +15,9 @@ describe('復盤畫面的逐手格', () => {
   const review = reviewRound(record, 0, name)
   const frames = buildFrames(states, review, name)
 
-  it('跳過「過」，最後一格是結果', () => {
+  it('跳過「過」（要檢查的「不喊」、放過胡牌除外），最後一格是結果', () => {
     const passes = record.steps.filter((st) => st.type === 'action' && st.action.type === 'pass').length
-    const passWins = review.decisions.filter((d) => d.kind === 'pass-win').length
+    const passWins = review.decisions.filter((d) => d.action.type === 'pass').length
     expect(frames).toHaveLength(record.steps.length - passes + passWins + 1)
     const last = frames[frames.length - 1]
     expect(last.step).toBeNull()

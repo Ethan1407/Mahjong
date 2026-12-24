@@ -23,7 +23,10 @@ import { ReplayScreen } from './ReplayScreen'
 import { decide, type BotLevel } from '../ai'
 import { analyzeTurn } from '../analysis/discardAnalysis'
 import { DiscardHint } from './DiscardHint'
-import { useWinOdds } from './useWinOdds'
+import { useClaimOdds, useWinOdds } from './useWinOdds'
+import { analyzeClaim, sameClaim, type ClaimAnalysis, type ClaimOdds } from '../analysis/claimAnalysis'
+import { ClaimHint } from './ClaimHint'
+import { Tour, useTour } from './Tour'
 import { analyzeTenpai } from '../analysis/tenpaiAnalysis'
 import { TenpaiHint } from './TenpaiHint'
 import { TIER_LABEL, explainTai, taiTier } from '../analysis/taiGlossary'
@@ -83,7 +86,7 @@ export function TableScreen({
   onExit: () => void
 }) {
   const stake = useMemo(() => stakeOf(stakeId, custom), [stakeId, custom])
-  const { match, round, view, started, start, rollDice, dealProgress, act, next, restart, double, matchStartedAt, handSeconds } =
+  const { match, round, view, started, start, rollDice, dealProgress, act, next, restart, double, matchStartedAt, handSeconds, setPaused } =
     useGame(difficulty, stake, tai)
   const difficultyName = DIFFICULTIES.find((d) => d.id === difficulty)!.name
   const [assist, updateAssist] = useAssist()
@@ -154,7 +157,11 @@ export function TableScreen({
     recordHandOutcome(outcome)
     // 錯誤統計：用牌譜復盤你這一局的每一手（復盤出錯也不影響對局）
     const record = recordOf(round)
-    const meta = { match: seed, hand: match.handNumber, dealer: round.config.dealer === HUMAN }
+    const meta = {
+      match: seed,
+      hand: match.handNumber,
+      dealer: round.config.dealer === HUMAN,
+    }
     const roundLabel = roundName(match.roundWind, match.dealerChanges)
     const resultText = describeResult(result, seatName)
     // 含胡牌機率模擬的完整復盤在背景執行緒做（大約一兩秒），算完才記進錯誤統計
@@ -195,7 +202,10 @@ export function TableScreen({
     window.addEventListener('pointerdown', unlockAudio, { once: true })
     return () => window.removeEventListener('pointerdown', unlockAudio)
   }, [])
-  const heard = useRef<{ round: RoundState | null; len: number }>({ round: null, len: 0 })
+  const heard = useRef<{ round: RoundState | null; len: number }>({
+    round: null,
+    len: 0,
+  })
   useEffect(() => {
     if (!round) return
     const prev = heard.current
@@ -261,6 +271,12 @@ export function TableScreen({
     }
   }, [assist.botThoughts, started, round === null])
 
+  // 第一次坐上牌桌：發完牌後介紹畫面（輔助功能選單裡可以重看）
+  const tableReady = !match.finished && round !== null && view !== null && (started || !match.opening) && dealProgress === null && !round.result
+  const tour = useTour('table', tableReady)
+  // 導覽說明顯示時，機器人先停下來
+  useEffect(() => setPaused(tour.open), [tour.open, setPaused])
+
   if (match.finished || !round || !view) {
     return <MatchSummary match={match} onRestart={restart} onExit={onExit} />
   }
@@ -294,9 +310,11 @@ export function TableScreen({
               分數 <strong>{signed(match.scores[HUMAN])}</strong>
             </span>
           ) : (
-            <DoubleMenu round={round} dealing={dealProgress !== null} onDouble={doubleWithBurst} label="籌碼與台數加倍">
-              籌碼 <strong>{formatChips(balance)}</strong>
-            </DoubleMenu>
+            <span className="tour-anchor" data-tour="chips">
+              <DoubleMenu round={round} dealing={dealProgress !== null} onDouble={doubleWithBurst} label="籌碼與台數加倍">
+                籌碼 <strong>{formatChips(balance)}</strong>
+              </DoubleMenu>
+            </span>
           )}
           <button
             type="button"
@@ -312,7 +330,7 @@ export function TableScreen({
             <span className="decor-button-label">{soundOn ? '音效開' : '音效關'}</span>
           </button>
           <DecorMenu onFelt />
-          <AssistMenu settings={assist} update={updateAssist} />
+          <AssistMenu settings={assist} update={updateAssist} onTour={tour.start} />
         </div>
       </header>
 
@@ -343,6 +361,7 @@ export function TableScreen({
             showHint={assist.discardHint}
             taiOn={assist.taiHints}
             tenpaiOn={assist.tenpaiHint}
+            claimOn={assist.claimHint}
             idleOn={assist.idleHint}
             deal={dealProgress}
             scoreSlot={
@@ -363,7 +382,8 @@ export function TableScreen({
         </div>
       </div>
 
-      {round.result && !reviewing && (
+      {/* 復盤畫面打開時先收起結算視窗（不然結算視窗的遮罩會蓋在復盤上面） */}
+      {round.result && !reviewing && !replaying && (
         <ResultDialog
           result={round.result}
           round={round}
@@ -429,6 +449,7 @@ export function TableScreen({
           </div>
         </div>
       )}
+      {tour.open && <Tour id="table" onClose={tour.close} />}
     </div>
   )
 }
@@ -675,7 +696,7 @@ function River({ sv, view }: { sv: SeatView; view: PlayerView }) {
 function Center({ view, match, round, deal }: { view: PlayerView; match: MatchState; round: RoundState; deal: number | null }) {
   const log = round.log.slice(-6).map((e) => describeEventFor(e, HUMAN, seatName))
   return (
-    <div className="center">
+    <div className="center" data-tour="opponents">
       {view.seats.map((sv) => (
         <River key={sv.seat} sv={sv} view={view} />
       ))}
@@ -712,6 +733,7 @@ function PlayerArea({
   showHint,
   taiOn,
   tenpaiOn,
+  claimOn,
   idleOn,
   deal,
   scoreSlot,
@@ -725,6 +747,8 @@ function PlayerArea({
   taiOn: boolean
   /** 聽牌提示：打一張就聽時，比較每一種聽法。 */
   tenpaiOn: boolean
+  /** 吃碰建議：可以吃碰槓時，比較喊和不喊。 */
+  claimOn: boolean
   /** 思考提示：想超過 15 秒時，建議的牌上下跳動。 */
   idleOn: boolean
   deal: number | null
@@ -791,6 +815,13 @@ function PlayerArea({
     if (idx >= 0) setSelIdx(idx)
   }
 
+  // 吃碰建議：可以吃、碰、槓時比較每一種選擇（胡牌機率在背景執行緒算）
+  const claim = useMemo(
+    () => (claimOn && !dealing && view.phase === 'claim' ? analyzeClaim(view, rules, seatName) : null),
+    [claimOn, dealing, view, rules],
+  )
+  const claimOdds = useClaimOdds(claim ? view : null, rules, claim)
+
   // 聽牌提示：摸牌後打一張就能聽牌時（已經可以自摸就不用了）
   const canTsumo = view.legal.some((a) => a.type === 'tsumo')
   const tenpai = useMemo(
@@ -834,8 +865,8 @@ function PlayerArea({
         {/* 最佳出牌提示：浮在手牌上方，不會把手牌推動 */}
         {analysis && selected !== null && <DiscardHint analysis={analysis} odds={odds} tile={selected} onPick={pickTile} />}
         {tenpai && selected === null && <TenpaiHint analysis={tenpai} onPick={pickTile} />}
-        {!dealing && view.phase !== 'discard' && <ClaimChoices view={view} act={act} />}
-        <div className="my-hand">
+        {!dealing && view.phase !== 'discard' && <ClaimChoices view={view} act={act} claim={claim} claimOdds={claimOdds} />}
+        <div className="my-hand" data-tour="hand">
           {handTiles.slice(0, visible).map((t, i) => (
             <Tile
               key={`${t}-${i}`}
@@ -990,7 +1021,19 @@ function ActionBar({
 }
 
 /** 可以吃、碰、槓、胡時的選擇框：浮在手牌正上方，比較不會沒注意到。 */
-function ClaimChoices({ view, act }: { view: PlayerView; act: (a: Action) => void }) {
+function ClaimChoices({
+  view,
+  act,
+  claim,
+  claimOdds,
+}: {
+  view: PlayerView
+  act: (a: Action) => void
+  /** 吃碰建議（關掉或不能吃碰時為 null）。 */
+  claim: ClaimAnalysis | null
+  claimOdds: ClaimOdds[] | null
+}) {
+  const suggested = claim ? claim.options[claim.recommended].action : null
   const legal = view.legal
   const pending = view.pending
   if (legal.length === 0 || !pending) return null
@@ -1005,7 +1048,7 @@ function ClaimChoices({ view, act }: { view: PlayerView; act: (a: Action) => voi
         <button
           key={i}
           type="button"
-          className={a.type === 'ron' ? 'action win' : a.type === 'pass' ? 'action subtle' : 'action'}
+          className={`${a.type === 'ron' ? 'action win' : a.type === 'pass' ? 'action subtle' : 'action'}${suggested && sameClaim(a, suggested) ? ' suggested' : ''}`}
           onClick={() => act(a)}
         >
           {a.type === 'chow' ? (
@@ -1017,6 +1060,7 @@ function ClaimChoices({ view, act }: { view: PlayerView; act: (a: Action) => voi
           )}
         </button>
       ))}
+      {claim && <ClaimHint analysis={claim} odds={claimOdds} />}
     </div>
   )
 }

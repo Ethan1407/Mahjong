@@ -108,7 +108,10 @@ class Simulator {
       if (c[t] >= 4) continue
       c[t]++
       // 嚦咕嚦咕這種特殊牌型，向聽數不是 0 也可能胡，所以每張都要檢查能不能胡
-      if (now <= 1) wins[t] = isWinningHand(c, meldCount, { allowLiguLigu: this.allowLiguLigu })
+      if (now <= 1)
+        wins[t] = isWinningHand(c, meldCount, {
+          allowLiguLigu: this.allowLiguLigu,
+        })
       if (now > 0) useful[t] = shanten(c, meldCount) < now
       c[t]--
     }
@@ -159,7 +162,11 @@ function findCall(c: number[], meldCount: number, now: number, t: Tile, fromLeft
     for (const x of taken) c[x]++
     return s < now
   }
-  if (c[t] >= 2 && better([t, t])) return { taken: [t, t], meld: { type: 'pung', tiles: [t, t, t], fromSeat: from } }
+  if (c[t] >= 2 && better([t, t]))
+    return {
+      taken: [t, t],
+      meld: { type: 'pung', tiles: [t, t, t], fromSeat: from },
+    }
   if (fromLeft && t < 27) {
     const r = t % 9
     for (const [a, b] of [
@@ -169,7 +176,14 @@ function findCall(c: number[], meldCount: number, now: number, t: Tile, fromLeft
     ]) {
       if (r + a < 0 || r + b > 8 || c[t + a] === 0 || c[t + b] === 0) continue
       if (better([t + a, t + b])) {
-        return { taken: [t + a, t + b], meld: { type: 'chow', tiles: [t + a, t, t + b].sort((x, y) => x - y), fromSeat: from } }
+        return {
+          taken: [t + a, t + b],
+          meld: {
+            type: 'chow',
+            tiles: [t + a, t, t + b].sort((x, y) => x - y),
+            fromSeat: from,
+          },
+        }
       }
     }
   }
@@ -201,10 +215,41 @@ function shuffleInPlace(a: Tile[], rng: Rng) {
 
 /** 輪到你打牌時（暗手 3n+2 張），模擬每一種打法。tiles 省略就模擬所有可以打的牌。 */
 export function simulateWinOdds(view: PlayerView, rules: RuleConfig, tiles?: Tile[], opts: WinOddsOptions = {}): WinOdds[] {
-  const trials = opts.trials ?? DEFAULT_TRIALS
   const me = view.seats[view.seat]
   const hand = toCounts(view.hand)
   const candidates = tiles ?? [...new Set(view.hand)]
+  const starts = candidates.map((discard): SimStart => {
+    if (hand[discard] === 0) throw new Error(`手上沒有這張牌：${discard}`)
+    const counts = [...hand]
+    counts[discard]--
+    return { counts, melds: me.melds, oppsFirst: 3 }
+  })
+  return simulateStarts(view, rules, starts, opts).map((o, i) => ({
+    tile: candidates[i],
+    ...o,
+  }))
+}
+
+/**
+ * 模擬的起點：暗手 3n+1 張（等著摸牌），加上副露。
+ * oppsFirst：你下一次摸牌之前，還有幾家對手要先摸打。打完牌之後是 3；
+ * 上家打的牌你不要，馬上就輪到你摸，是 0；槓了之後馬上補牌，也是 0。
+ */
+export interface SimStart {
+  counts: readonly number[]
+  melds: readonly Meld[]
+  oppsFirst: 0 | 1 | 2 | 3
+}
+
+export type SimOdds = Omit<WinOdds, 'tile'>
+
+/**
+ * 從幾個不同的起點模擬到牌摸完（打牌、吃碰槓之後、不吃碰都用這個）。
+ * 每個起點都用同一組亂數，比較起來才公平。看不到的牌用 view 算（正在等回應的那張牌已經在牌河裡算過）。
+ */
+export function simulateStarts(view: PlayerView, rules: RuleConfig, starts: readonly SimStart[], opts: WinOddsOptions = {}): SimOdds[] {
+  const trials = opts.trials ?? DEFAULT_TRIALS
+  const me = view.seats[view.seat]
 
   // 看不到的牌：每種 4 張減掉看得到的
   const seen = visibleCounts(view)
@@ -228,15 +273,13 @@ export function simulateWinOdds(view: PlayerView, rules: RuleConfig, tiles?: Til
     roundWind: view.roundWind,
   }
 
-  return candidates.map((discard) => {
-    if (hand[discard] === 0) throw new Error(`手上沒有這張牌：${discard}`)
+  return starts.map((startState): SimOdds => {
     // 每種打法都用同一組亂數（common random numbers）：第 k 次模擬，每種打法碰到的牌山、
     // 別人先胡的時機、對手會不會打出你要的牌都一樣，打法之間的差距才不會被隨機雜訊放大。
     // 洗牌和過程中的隨機事件分開，而且過程的亂數每次模擬重新開始，免得用掉的次數不同就對不齊。
     const seed = opts.seed ?? 1
     const shuffleRng = createRng((seed * 7919) >>> 0)
-    const start = [...hand]
-    start[discard]--
+    const start = startState.counts
     const pool = [...unknown]
     const winsByTurn = new Array(Math.max(1, turns)).fill(0)
     let wins = 0
@@ -248,7 +291,7 @@ export function simulateWinOdds(view: PlayerView, rules: RuleConfig, tiles?: Til
       shuffleInPlace(pool, shuffleRng)
       const rng = createRng((Math.imul(seed, 0x9e3779b1) ^ Math.imul(trial + 1, 0x85ebca6b)) >>> 0)
       const c = [...start]
-      const melds: Meld[] = [...me.melds]
+      const melds: Meld[] = [...startState.melds]
       let pos = oppHandTiles // 前面的牌是對手的暗手
       let won: { tile: Tile; selfDrawn: boolean; turn: number } | null = null
       for (let turn = 0; turn < turns && !won; turn++) {
@@ -257,7 +300,8 @@ export function simulateWinOdds(view: PlayerView, rules: RuleConfig, tiles?: Til
         let info = sim.info(c, melds.length)
         // 三家對手摸一張打一張；對手不一定會打出你要的牌（ronFactor）
         let called = false
-        for (let k = 0; k < 3 && !won && !called; k++) {
+        // 第一巡只有還沒打牌的對手要打（例如上家打的牌你不要，下一個就輪到你摸）
+        for (let k = turn === 0 ? 3 - startState.oppsFirst : 0; k < 3 && !won && !called; k++) {
           const t = pool[pos++]
           if (rng() >= ronFactor) continue
           if (info.wins[t]) {
@@ -305,7 +349,6 @@ export function simulateWinOdds(view: PlayerView, rules: RuleConfig, tiles?: Til
     const byTurn = winsByTurn.slice(0, Math.max(1, turns)).map((n) => (acc += n) / trials)
     const avgTai = wins > 0 ? taiSum / wins : null
     return {
-      tile: discard,
       winRate: wins / trials,
       tsumoRate: tsumo / trials,
       avgTai,

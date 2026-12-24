@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { analyzeDiscards, isFlower, isWinningHand, parseTiles, scoreHand, toCounts, type Meld } from '../engine'
+import { analyzeDiscards, isFlower, isWinningHand, parseTiles, scoreHand, shanten, toCounts, type Meld } from '../engine'
 import { TUTORIALS, type ActionStep } from './index'
 import { TAIWAN16_LESSONS } from './taiwan16'
+
+/** 喊了（拿走手上的 taken）之後，打掉最好的一張的向聽數。 */
+function shantenAfterCall(counts: number[], meldCount: number, taken: number[]): number {
+  const c = [...counts]
+  for (const t of taken) c[t]--
+  return analyzeDiscards(c, meldCount + 1)[0].shanten
+}
 
 /** 用台灣十六張的規則引擎檢查每一步：張數、動作是否真的能做、示範的台型是否真的有。 */
 function check(step: ActionStep) {
@@ -24,7 +31,20 @@ function check(step: ActionStep) {
     case 'discard': {
       expect(isDraw).toBe(true)
       const best = analyzeDiscards(after, melds.length)[0]
-      expect(best.tile).toBe(parseTiles(step.discard!)[0])
+      const discard = parseTiles(step.discard!)[0]
+      if (step.threat) {
+        // 防守題：答案是對手剛打出的牌；牌效最好的牌不是他打過的（才需要取捨），而且自己還很遠
+        const river = parseTiles(step.threat.river)
+        expect(river.at(-1)).toBe(discard)
+        expect(river).not.toContain(best.tile)
+        expect(best.shanten).toBeGreaterThanOrEqual(2)
+        expect(step.threat.melds.length * 3 + 7).toBe(16)
+      } else {
+        expect(best.tile).toBe(discard)
+        // 答案要明確：第二好的打法比較差
+        const second = analyzeDiscards(after, melds.length).find((o) => o.tile !== discard)!
+        expect(second.shanten > best.shanten || second.effectiveCount < best.effectiveCount).toBe(true)
+      }
       break
     }
     case 'flower':
@@ -40,6 +60,12 @@ function check(step: ActionStep) {
       break
     }
     case 'pass':
+      if (step.judge) {
+        // 策略題：可以吃，但吃了不會變快
+        expect(ev.type === 'discard' && ev.from === 'upper').toBe(true)
+        expect(shantenAfterCall(counts, melds.length, [...parseTiles(step.chowWith!)])).toBeGreaterThanOrEqual(shanten(counts, melds.length))
+        break
+      }
       // 用來教「不是上家不能吃」：這張牌也不能碰、不能胡
       expect(ev.type === 'discard' && ev.from !== 'upper').toBe(true)
       expect(counts[tile]).toBeLessThan(2)
@@ -70,6 +96,12 @@ function check(step: ActionStep) {
       break
   }
 
+  // 策略題：吃、碰之後要真的變快
+  if (step.judge && (step.expect === 'chow' || step.expect === 'pung')) {
+    const taken = step.expect === 'chow' ? parseTiles(step.chowWith!) : [tile, tile]
+    expect(shantenAfterCall(counts, melds.length, taken)).toBeLessThan(shanten(counts, melds.length))
+  }
+
   // 除了胡牌的步驟，其餘步驟不應該剛好也能胡，免得教錯重點
   if (step.expect !== 'ron' && step.expect !== 'tsumo') expect(wins).toBe(false)
 
@@ -98,10 +130,10 @@ describe('教學課程：各玩法分開', () => {
 })
 
 describe('台灣十六張教學劇本', () => {
-  it('課程 id 不重複，三個程度都有課程', () => {
+  it('課程 id 不重複，每個程度都有課程', () => {
     const ids = TAIWAN16_LESSONS.map((l) => l.id)
     expect(new Set(ids).size).toBe(ids.length)
-    expect(new Set(TAIWAN16_LESSONS.map((l) => l.level))).toEqual(new Set(['intro', 'basic', 'advanced']))
+    expect(new Set(TAIWAN16_LESSONS.map((l) => l.level))).toEqual(new Set(['intro', 'basic', 'advanced', 'strategy']))
   })
 
   for (const lesson of TAIWAN16_LESSONS) {

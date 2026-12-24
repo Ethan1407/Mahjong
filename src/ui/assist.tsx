@@ -18,6 +18,8 @@ export interface AssistSettings {
   tenpaiHint: boolean
   /** 想超過 15 秒還沒出牌時，讓建議的那張牌上下跳動。 */
   idleHint: boolean
+  /** 別人打出可以吃、碰、槓的牌時，比較喊和不喊，並標出建議。 */
+  claimHint: boolean
 }
 
 export const DEFAULT_ASSIST: AssistSettings = {
@@ -26,6 +28,7 @@ export const DEFAULT_ASSIST: AssistSettings = {
   taiHints: true,
   tenpaiHint: true,
   idleHint: true,
+  claimHint: true,
 }
 
 const STORAGE_KEY = 'mahjong.assist'
@@ -72,6 +75,11 @@ export const ASSIST_OPTIONS: OptionInfo[] = [
     key: 'tenpaiHint',
     name: '聽牌提示',
     description: '摸牌後只要打一張就能聽牌時，手牌上標出「聽」，並比較每一種聽法：聽哪些牌、還剩幾張、別人容不容易打出來、胡了幾台，以及哪一種最有機會胡。',
+  },
+  {
+    key: 'claimHint',
+    name: '吃碰建議',
+    description: '別人打出你可以吃、碰、槓的牌時，比較每一種選擇：喊了之後幾向聽、進張幾張、有沒有台、會不會失去門清、要再打哪張、模擬胡牌機率，並標出建議。',
   },
   {
     key: 'idleHint',
@@ -131,7 +139,16 @@ function AssistSwitch({ option, checked, onChange }: { option: OptionInfo; check
 }
 
 /** 牌桌右上角的「輔助功能」按鈕與下拉卡片。 */
-export function AssistMenu({ settings, update }: { settings: AssistSettings; update: (p: Partial<AssistSettings>) => void }) {
+export function AssistMenu({
+  settings,
+  update,
+  onTour,
+}: {
+  settings: AssistSettings
+  update: (p: Partial<AssistSettings>) => void
+  /** 重看牌桌導覽。 */
+  onTour?: () => void
+}) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const enabled = ASSIST_OPTIONS.filter((o) => settings[o.key]).length
@@ -151,7 +168,7 @@ export function AssistMenu({ settings, update }: { settings: AssistSettings; upd
   }, [open])
 
   return (
-    <div className="assist-menu" ref={ref}>
+    <div className="assist-menu" ref={ref} data-tour="assist-menu">
       <button type="button" className="assist-button" aria-expanded={open} onClick={() => setOpen(!open)}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
           <path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1" />
@@ -169,6 +186,18 @@ export function AssistMenu({ settings, update }: { settings: AssistSettings; upd
           <h2>輔助功能</h2>
           <p className="assist-intro">依照你的程度開關，設定會自動記住。</p>
           <AssistToggles settings={settings} update={update} />
+          {onTour && (
+            <button
+              type="button"
+              className="link-button assist-tour"
+              onClick={() => {
+                setOpen(false)
+                onTour()
+              }}
+            >
+              重看牌桌導覽
+            </button>
+          )}
         </div>
       )}
     </div>

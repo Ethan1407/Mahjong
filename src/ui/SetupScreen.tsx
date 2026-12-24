@@ -17,6 +17,7 @@ import {
 import { AssistToggles, useAssist } from './assist'
 import { DecorMenu } from './DecorMenu'
 import { RuleSettings } from './RuleSettings'
+import { Tour, useTour } from './Tour'
 import { diffTai, type TaiTable } from '../engine'
 
 export interface GameSettings {
@@ -71,6 +72,8 @@ export function SetupScreen({
 }) {
   const [settings, setSettings] = useState<GameSettings>(loadSettings)
   const [assist, updateAssist] = useAssist()
+  // 第一次打開時自動介紹畫面；右上角的「導覽」可以重看
+  const tour = useTour('home', true)
   const [wallet] = useState(loadWallet)
   const net = netChips(wallet)
 
@@ -89,7 +92,10 @@ export function SetupScreen({
   return (
     <main className="setup">
       <header className="setup-header">
-        <div className="header-tools">
+        <div className="header-tools" data-tour="tools">
+          <button type="button" className="profile-link" onClick={tour.start}>
+            導覽
+          </button>
           <DecorMenu onShop={onShop} />
           <button type="button" className="profile-link" onClick={onHand}>
             手牌分析
@@ -105,7 +111,7 @@ export function SetupScreen({
         <p>和三位機器人對局，每打一張牌都告訴你它的機會成本與放槍風險。</p>
       </header>
 
-      <section aria-labelledby="variant-title">
+      <section aria-labelledby="variant-title" data-tour="variant">
         <h2 id="variant-title">選擇玩法</h2>
         <div className="option-grid variants" role="radiogroup" aria-labelledby="variant-title">
           {VARIANTS.map((v) => {
@@ -137,7 +143,7 @@ export function SetupScreen({
         </div>
       </section>
 
-      <section aria-labelledby="difficulty-title">
+      <section aria-labelledby="difficulty-title" data-tour="difficulty">
         <h2 id="difficulty-title">機器人模式</h2>
         <p className="section-note">難度只改變機器人的打法；發牌和摸牌一律隨機，不會因為選簡單就拿到比較好的牌。</p>
         <div className="option-grid difficulties" role="radiogroup" aria-labelledby="difficulty-title">
@@ -257,7 +263,7 @@ export function SetupScreen({
       )}
 
       {settings.difficulty !== 'tutorial' && (
-        <section aria-labelledby="assist-title">
+        <section aria-labelledby="assist-title" data-tour="assist">
           <h2 id="assist-title">輔助功能</h2>
           <p className="section-note">學習用的提示，對局中也可以從右上角的「輔助功能」隨時開關。</p>
           <div className="assist-panel">
@@ -267,10 +273,11 @@ export function SetupScreen({
       )}
 
       <div className="setup-actions">
-        <button type="button" className="primary" onClick={start}>
+        <button type="button" className="primary" onClick={start} data-tour="start">
           開始對局
         </button>
       </div>
+      {tour.open && <Tour id="home" onClose={tour.close} />}
     </main>
   )
 }

@@ -1339,3 +1339,82 @@ button:focus-visible {
 .style-traits strong {
   color: var(--accent);
 }
+
+/* ─────────────────────────── 首次進入導覽（Tour.tsx） ─────────────────────────── */
+.tour-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
+/* 框起來的元素：用很大的陰影把其他地方變暗 */
+.tour-spot {
+  position: fixed;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 3px #f2b84b,
+    0 0 0 9999px rgba(0, 0, 0, 0.62);
+  transition:
+    top 0.25s ease,
+    left 0.25s ease,
+    width 0.25s ease,
+    height 0.25s ease;
+  pointer-events: none;
+}
+.tour-dim {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.62);
+}
+.tour-card {
+  position: fixed;
+  padding: 16px 18px 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.4);
+  line-height: 1.6;
+  outline: none;
+}
+.tour-card h2 {
+  margin: 2px 0 6px;
+  font-size: 1.1rem;
+}
+.tour-card p {
+  margin: 0 0 12px;
+}
+.tour-progress {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.tour-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tour-nav {
+  display: flex;
+  gap: 8px;
+}
+.tour-nav button {
+  padding: 7px 16px;
+  border-radius: 9px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+  font-weight: 600;
+}
+.tour-nav button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour-spot {
+    transition: none;
+  }
+}
+.tour-card .link-button {
+  color: var(--muted);
+}

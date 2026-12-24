@@ -67,6 +67,10 @@ export interface ActionStep extends StepBase {
   discard?: string
   /** expect 為 chow 時，要用手上哪兩張牌。 */
   chowWith?: string
+  /** 策略題：測試會用規則引擎確認「喊了會不會變快」和答案一致（吃、碰要變快；過的話喊了也不會變快）。 */
+  judge?: boolean
+  /** 防守題：一位很可能聽牌的對手，畫面上會顯示他的副露和打出的牌（最後一張是他剛打的）。 */
+  threat?: { seat: Seat; melds: string[]; river: string }
   /** 這一步示範的台型名稱，測試會確認胡牌時真的有這個台。 */
   teachesTai?: string
   /** 做對時的說明。 */
@@ -77,12 +81,13 @@ export interface ActionStep extends StepBase {
 
 export type TutorialStep = InfoStep | ActionStep
 
-export type LessonLevel = 'intro' | 'basic' | 'advanced'
+export type LessonLevel = 'intro' | 'basic' | 'advanced' | 'strategy'
 
 export const LEVEL_NAMES: Record<LessonLevel, string> = {
   intro: '入門',
   basic: '基本玩法',
   advanced: '進階術語',
+  strategy: '打牌策略',
 }
 
 export interface Lesson {

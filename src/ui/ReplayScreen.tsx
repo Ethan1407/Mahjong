@@ -9,6 +9,8 @@ import { WIND_NAMES, tileName, type Tile as TileId } from '../engine'
 import { replayRound, seatWindOf, type RoundRecord, type RoundState, type Seat } from '../game'
 import type { DangerLevel } from '../ai'
 import { buildFrames, type ReplayFrame } from '../analysis/replayFrames'
+import { ClaimHint } from './ClaimHint'
+import { sameClaim } from '../analysis/claimAnalysis'
 import { CATEGORY_HINTS, CATEGORY_NAMES, SEVERITY_NAMES, WIN_SAME, type ReviewedDecision } from '../analysis/review'
 import type { DiscardAnalysis } from '../analysis/discardAnalysis'
 import type { WinOdds } from '../analysis/winOdds'
@@ -19,7 +21,12 @@ import { HUMAN, seatName } from './useGame'
 import './table.css'
 import './replay.css'
 
-const RISK_TEXT: Record<DangerLevel, string> = { safe: '很低', low: '低', mid: '中', high: '高' }
+const RISK_TEXT: Record<DangerLevel, string> = {
+  safe: '很低',
+  low: '低',
+  mid: '中',
+  high: '高',
+}
 const SHANTEN_TEXT = (n: number) => (n <= 0 ? (n < 0 ? '胡牌' : '聽牌') : `${n} 向聽`)
 /** 比較表預設列出幾種打法。 */
 const COMPARE_ROWS = 6
@@ -31,7 +38,11 @@ export function ReplayScreen({ record, title, onClose }: { record: RoundRecord; 
     if (!review) return { states: [], frames: [], error }
     try {
       const states = replayRound(record)
-      return { states, frames: buildFrames(states, review, seatName), error: null }
+      return {
+        states,
+        frames: buildFrames(states, review, seatName),
+        error: null,
+      }
     } catch (e) {
       return { states: [], frames: [], error: (e as Error).message }
     }
@@ -309,9 +320,13 @@ function DecisionPanel({ d, state, record, refined }: { d: ReviewedDecision; sta
           ))}
         </ul>
       ) : d.defensive ? (
-        <p>對手有威脅，你改打比較安全的牌，這是防守，不算失誤。</p>
+        <p>
+          {d.kind === 'claim'
+            ? '有人可能聽牌了，你還差很遠，所以不喊（不用多打一張牌），這是防守，不算失誤。'
+            : '對手有威脅，你改打比較安全的牌，這是防守，不算失誤。'}
+        </p>
       ) : (
-        <p>這一手打得不錯。</p>
+        <p>{d.kind === 'claim' ? '這次要不要喊，判斷得不錯。' : '這一手打得不錯。'}</p>
       )}
 
       {d.categories.length > 0 && (
@@ -326,10 +341,20 @@ function DecisionPanel({ d, state, record, refined }: { d: ReviewedDecision; sta
 
       <ExplainBox key={d.stepIndex} record={record} decision={d} state={state} odds={odds} />
 
+      {d.claim && (
+        <ClaimHint
+          analysis={d.claim}
+          odds={d.claimOdds ?? null}
+          chosen={d.claim.options.findIndex((o) => sameClaim(o.action, d.action))}
+          noOdds={refined && !d.claimOdds}
+        />
+      )}
+
       {a && (
         <>
           <p className="replay-rec">
-            綜合建議：{a.recommendation.tile !== null ? `打${tileName(a.recommendation.tile)}，` : ''}
+            綜合建議：
+            {a.recommendation.tile !== null ? `打${tileName(a.recommendation.tile)}，` : ''}
             {a.recommendation.reason}
           </p>
           <p className="replay-odds">

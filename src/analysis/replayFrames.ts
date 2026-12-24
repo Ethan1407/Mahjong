@@ -13,7 +13,7 @@ export interface ReplayFrame {
   stateIndex: number
   /** 這一格要做的那一步；最後一格為 null。 */
   step: RecordStep | null
-  /** 這一步是被檢查的決定（自己的打牌、放過胡牌）時，附上檢查結果。 */
+  /** 這一步是被檢查的決定（自己的打牌、吃碰或不喊、放過胡牌）時，附上檢查結果。 */
   decision: ReviewedDecision | null
   /** 這一步的一句話說明。 */
   text: string
@@ -54,7 +54,7 @@ export function buildFrames(states: RoundState[], review: RoundReview, name: (s:
   const frames: ReplayFrame[] = []
   steps.forEach((step, i) => {
     const decision = byStep.get(i) ?? null
-    // 別人（或自己沒什麼好說的）「過」不用看；放過胡牌是要檢查的決定，留著
+    // 別人（或自己沒什麼好說的）「過」不用看；放過胡牌、可以吃碰卻不喊是要檢查的決定，留著
     if (step.type === 'action' && step.action.type === 'pass' && !decision) return
     frames.push({ stateIndex: i, step, decision, text: describeStep(step, states[i], name) })
   })

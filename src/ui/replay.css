@@ -415,3 +415,27 @@
 .replay-refining {
   font-size: 0.78rem;
 }
+
+/* 吃碰的比較表（ClaimHint.tsx）：牌桌上是深色底，復盤是淺色底，顏色跟著換 */
+.replay-panel .claim-hint {
+  color: var(--text);
+  border-top-color: var(--border);
+}
+.replay-panel .claim-hint .compare-table th {
+  background: var(--badge-bg);
+  color: var(--muted);
+}
+.replay-panel .claim-hint .compare-table td {
+  border-top-color: var(--border);
+}
+.replay-panel .claim-hint .compare-table tr.sel {
+  background: var(--accent-soft);
+}
+.replay-panel .claim-hint .hint-muted {
+  color: var(--muted);
+}
+.replay-panel .claim-hint .odds-top,
+.replay-panel .claim-hint .rec-mark,
+.replay-panel .claim-hint-rec strong {
+  color: var(--gold-text);
+}

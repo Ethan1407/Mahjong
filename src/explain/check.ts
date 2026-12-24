@@ -20,6 +20,13 @@ const tilesIn = (text: string) => TILE_NAMES.filter((n) => text.includes(n))
 function allowedTiles(f: ExplainFacts): Set<string> {
   const s = new Set<string>([...f.hand, ...f.options.map((o) => o.tile)])
   if (f.played) s.add(f.played)
+  if (f.claim) {
+    s.add(f.claim.tile)
+    for (const c of f.claim.choices) {
+      for (const n of tilesIn(c.choice)) s.add(n)
+      if (c.thenDiscard) s.add(c.thenDiscard)
+    }
+  }
   if (f.recommendation?.tile) s.add(f.recommendation.tile)
   for (const t of [...f.issues, f.recommendation?.reason ?? '']) for (const n of tilesIn(t)) s.add(n)
   return s
@@ -29,12 +36,21 @@ function allowedTiles(f: ExplainFacts): Set<string> {
 function allowedNumbers(f: ExplainFacts): Set<number> {
   const s = new Set<number>([f.turn, f.wallLeft, f.hand.length])
   for (const t of [...f.issues, f.recommendation?.reason ?? '', ...f.categories.map((c) => c.hint)]) for (const n of numbersIn(t)) s.add(n)
-  const groups: number[][] = [[], [], [], []]
+  const groups: number[][] = [[], [], [], [], []]
   for (const o of f.options) {
     groups[0].push(o.shanten)
     groups[1].push(o.effective)
     groups[2].push(o.riskPct)
     if (o.winPct !== null) groups[3].push(o.winPct)
+  }
+  if (f.claim) {
+    s.add(f.claim.menqingTai)
+    for (const c of f.claim.choices) {
+      groups[0].push(c.shanten)
+      groups[1].push(c.effective)
+      if (c.winPct !== null) groups[3].push(c.winPct)
+      if (c.avgTai !== null) groups[4].push(c.avgTai)
+    }
   }
   for (const g of groups) {
     for (const a of g) {

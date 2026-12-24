@@ -81,9 +81,12 @@ export function useGame(level: BotLevel, stake: Stake, tai?: Partial<TaiTable>) 
     return () => clearInterval(id)
   }, [started, handKey])
 
-  // 輪到機器人時，停頓一下再讓它行動（發牌動畫結束後才開始）
+  /** 暫停機器人（例如導覽說明正在顯示時）。 */
+  const [paused, setPaused] = useState(false)
+
+  // 輪到機器人時，停頓一下再讓它行動（發牌動畫結束後才開始；暫停時不動）
   useEffect(() => {
-    if (!started || dealing || !round || round.phase === 'ended') return
+    if (!started || dealing || paused || !round || round.phase === 'ended') return
     const botSeats = seatsToAct(round).filter((s) => s !== HUMAN)
     if (botSeats.length === 0) return
     const seat = botSeats[0]
@@ -95,7 +98,7 @@ export function useGame(level: BotLevel, stake: Stake, tai?: Partial<TaiTable>) 
       round.phase === 'discard' ? DISCARD_DELAY : CLAIM_DELAY,
     )
     return () => clearTimeout(id)
-  }, [started, dealing, round, bot])
+  }, [started, dealing, paused, round, bot])
 
   // 你的點擊可能是根據上一個畫面送出的（例如快速連點兩下），已經不合法的動作直接忽略
   const act = useCallback((action: Action) => {
@@ -160,5 +163,5 @@ export function useGame(level: BotLevel, stake: Stake, tai?: Partial<TaiTable>) 
     if (ended && handStartedAt !== null) setHandSeconds(Math.round((Date.now() - handStartedAt) / 1000))
   }, [ended, handStartedAt])
 
-  return { match, round, view, started, start, rollDice, dealProgress, act, next, restart, double, matchStartedAt, handSeconds }
+  return { match, round, view, started, start, rollDice, dealProgress, act, next, restart, double, matchStartedAt, handSeconds, setPaused }
 }
