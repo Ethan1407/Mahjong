@@ -11,7 +11,6 @@ import {
   handTitle,
   kindOf,
   replayRiichiRound,
-  reviewRiichiRound,
   riichiClaimLabel,
   playersOf,
   riichiTemplate,
@@ -25,6 +24,8 @@ import {
 import { RiichiClaimHint } from './RiichiClaimHint'
 import { KitaView, MeldView, RTile, seatName } from './parts'
 import { HUMAN } from './useRiichiGame'
+import { useRiichiReview } from './useRiichiReview'
+import { oddsCell } from './RiichiOddsText'
 import '../table.css'
 import '../replay.css'
 import './riichi.css'
@@ -58,14 +59,18 @@ function describe(a: RAction, before: RRoundState): string {
 }
 
 export function RiichiReplayScreen({ record, title, onClose }: { record: RRoundRecord; title?: string; onClose: () => void }) {
-  const data = useMemo(() => {
+  const replayed = useMemo(() => {
     try {
-      return { states: replayRiichiRound(record), review: reviewRiichiRound(record, HUMAN), error: null }
+      return { states: replayRiichiRound(record), error: null }
     } catch (e) {
-      return { states: [], review: null, error: (e as Error).message }
+      return { states: [] as RRoundState[], error: (e as Error).message }
     }
   }, [record])
-  const { states, review } = data
+  // 先用快速分級，背景算完和了率模擬後換成完整分級（refined）
+  const reviewed = useRiichiReview(record)
+  const { states } = replayed
+  const review = reviewed.review
+  const data = { error: replayed.error ?? reviewed.error }
   // 每一格是一步（steps[i]），最後多一格「結果」
   const total = record.steps.length + 1
   const [index, setIndex] = useState(() => review?.decisions.find((d) => d.severity !== 'none')?.stepIndex ?? 0)
@@ -116,6 +121,7 @@ export function RiichiReplayScreen({ record, title, onClose }: { record: RRoundR
               <span className="sev-chip major">大失誤 {c.major}</span>
               <span className="sev-chip medium">中失誤 {c.medium}</span>
               <span className="sev-chip minor">小失誤 {c.minor}</span>
+              {!reviewed.refined && <span className="replay-refining">和了率模擬中，分級可能會微調…</span>}
             </p>
           </div>
           <button type="button" className="replay-close" onClick={onClose} aria-label="關閉復盤">
@@ -185,7 +191,7 @@ export function RiichiReplayScreen({ record, title, onClose }: { record: RRoundR
         <div className="replay-body">
           <Board state={state} step={step} decision={decision} showHands={showHands || atEnd} />
           {decision ? (
-            <DecisionPanel d={decision} state={state} record={record} />
+            <DecisionPanel d={decision} state={state} record={record} refined={reviewed.refined} />
           ) : (
             <aside className="replay-panel muted">{step ? '這一步不是你的決定（或你沒有別的選擇）。用「下一個失誤」或時間軸跳到你的決定。' : '這一局結束了。'}</aside>
           )}
@@ -261,7 +267,9 @@ function Board({ state, step, decision, showHands }: { state: RRoundState; step:
   )
 }
 
-function DecisionPanel({ d, state, record }: { d: RReviewedDecision; state: RRoundState; record: RRoundRecord }) {
+function DecisionPanel({ d, state, record, refined }: { d: RReviewedDecision; state: RRoundState; record: RRoundRecord; refined: boolean }) {
+  const odds = d.odds ? new Map(d.odds.map((o) => [o.kind, o])) : null
+  const topRate = d.odds ? Math.max(...d.odds.map((o) => o.winRate)) : null
   const codes = [...new Set(d.issues.map((i) => i.code))]
   const a = d.advice
   const playedKind = d.action.type === 'discard' ? kindOf(d.action.tile) : null
@@ -295,7 +303,7 @@ function DecisionPanel({ d, state, record }: { d: RReviewedDecision; state: RRou
 
       <RiichiExplainBox key={d.stepIndex} record={record} decision={d} state={state} />
 
-      {d.claim && <RiichiClaimHint advice={d.claim} chosen={chosen >= 0 ? chosen : undefined} />}
+      {d.claim && <RiichiClaimHint advice={d.claim} chosen={chosen >= 0 ? chosen : undefined} odds={d.claimOdds ?? (refined ? undefined : null)} />}
 
       {a && (
         <>
@@ -310,6 +318,7 @@ function DecisionPanel({ d, state, record }: { d: RReviewedDecision; state: RRou
                 <th>進張</th>
                 {a.threats.length > 0 && <th>危險度</th>}
                 <th>聽牌</th>
+                {(odds || !refined) && <th>和了率</th>}
               </tr>
             </thead>
             <tbody>
@@ -331,10 +340,12 @@ function DecisionPanel({ d, state, record }: { d: RReviewedDecision; state: RRou
                       ? o.waits.map((w) => `${tileName(w.kind)}${w.furiten ? '（振聽）' : w.damaYaku ? '' : '（沒役）'}`).join('、')
                       : '—'}
                   </td>
+                  {(odds || !refined) && oddsCell(odds?.get(o.kind) ?? null, odds !== null, topRate)}
                 </tr>
               ))}
             </tbody>
           </table>
+          {odds && <p className="riichi-odds-note">和了率是把當時看不到的牌隨機模擬 {d.odds![0]?.trials} 次的估計（含別人先和）；括號是和了時平均拿幾點。</p>}
         </>
       )}
     </aside>

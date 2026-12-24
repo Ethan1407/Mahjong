@@ -236,3 +236,24 @@
 .replay-hand .kita-meld::before {
   color: #a86b00;
 }
+
+/* 和了率模擬 */
+.riichi-odds {
+  margin: 4px 0;
+}
+.riichi-odds-muted {
+  opacity: 0.7;
+}
+.riichi-odds-note {
+  display: block;
+  font-size: 0.78em;
+  opacity: 0.65;
+  margin: 2px 0 0;
+}
+p.riichi-odds-note {
+  margin: 4px 0 0;
+}
+.riichi-odds-top {
+  font-weight: 700;
+  color: #ffd76a;
+}

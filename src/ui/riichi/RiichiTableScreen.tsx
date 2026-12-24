@@ -13,6 +13,7 @@ import {
   tileName,
   type RAction,
   type RiichiAdvice,
+  type RiichiOdds,
   type RiichiBotLevel,
   type RiichiRules,
   type RMatchState,
@@ -26,6 +27,9 @@ import { Tile, type TileSize } from '../Tile'
 import { HUMAN, useRiichiGame } from './useRiichiGame'
 import { KitaView, MeldView, RTile, seatName, seatPos } from './parts'
 import { RiichiClaimHint } from './RiichiClaimHint'
+import { reviewRiichiInBackground } from './useRiichiReview'
+import { useRiichiClaimOdds, useRiichiOdds } from './useRiichiOdds'
+import { RiichiOddsText, oddsCell } from './RiichiOddsText'
 import { RiichiReplayScreen, resultText } from './RiichiReplayScreen'
 import { recordRiichiReview, riichiModeOf, saveRiichiReplay } from '../../riichiStorage'
 import './riichi.css'
@@ -151,10 +155,12 @@ function Center({ view, match }: { view: RView; match: RMatchState }) {
 
 const discardsOf = (v: RView) => v.legal.filter((a): a is Extract<RAction, { type: 'discard' }> => a.type === 'discard')
 
-function HintPanel({ advice, kind }: { advice: RiichiAdvice; kind: TileId | null }) {
+function HintPanel({ advice, kind, odds }: { advice: RiichiAdvice; kind: TileId | null; odds: Map<TileId, RiichiOdds> | null }) {
   const opt = advice.options.find((o) => o.kind === (kind ?? advice.recommended)) ?? advice.options[0]
   const isRec = opt.kind === advice.recommended
   const top = advice.options.slice(0, 4)
+  if (!top.includes(opt)) top[top.length - 1] = opt
+  const topRate = odds ? Math.max(...[...odds.values()].map((o) => o.winRate)) : null
   return (
     <div className="riichi-hint" role="status">
       <p className="riichi-hint-title">
@@ -175,6 +181,7 @@ function HintPanel({ advice, kind }: { advice: RiichiAdvice; kind: TileId | null
           ))}
         </ul>
       )}
+      <RiichiOddsText odds={odds} kind={opt.kind} />
       {isRec ? <p className="riichi-hint-reason">{advice.reason}</p> : <p className="riichi-hint-reason">建議打 {tileName(advice.options.find((o) => o.kind === advice.recommended)!.tile)}。{advice.reason}</p>}
       <table className="riichi-options">
         <thead>
@@ -183,6 +190,7 @@ function HintPanel({ advice, kind }: { advice: RiichiAdvice; kind: TileId | null
             <th>向聽</th>
             <th>進張</th>
             {advice.threats.length > 0 && <th>危險度</th>}
+            <th>和了率</th>
           </tr>
         </thead>
         <tbody>
@@ -194,6 +202,7 @@ function HintPanel({ advice, kind }: { advice: RiichiAdvice; kind: TileId | null
               <td>{o.shanten === 0 ? '聽' : o.shanten}</td>
               <td>{o.effectiveCount}</td>
               {advice.threats.length > 0 && <td>{o.danger === 0 ? '現物' : `${Math.round(o.danger * 100)}%`}</td>}
+              {oddsCell(odds?.get(o.kind) ?? null, odds !== null, topRate)}
             </tr>
           ))}
         </tbody>
@@ -232,6 +241,8 @@ function PlayerArea({ view, act, hintOn, claimOn }: { view: RView; act: (a: RAct
   const advice = useMemo(() => (hintOn && myTurn && me.riichi === 0 ? riichiAdvice(view) : null), [hintOn, myTurn, me.riichi, view])
   const claimAdvice = useMemo(() => (claimOn && view.phase === 'claim' && view.legal.length > 0 ? riichiClaimAdvice(view) : null), [claimOn, view])
   const suggested = claimAdvice ? JSON.stringify(claimAdvice.options[claimAdvice.recommended].action) : null
+  const odds = useRiichiOdds(advice ? view : null, advice ? advice.options.map((o) => o.kind) : null)
+  const claimOdds = useRiichiClaimOdds(claimAdvice ? view : null, claimAdvice)
 
   useEffect(() => {
     setSelected(null)
@@ -283,7 +294,7 @@ function PlayerArea({ view, act, hintOn, claimOn }: { view: RView; act: (a: RAct
       <SeatBadge sv={me} seat={HUMAN} view={view} />
       <Melds sv={me} seat={HUMAN} size="sm" players={n} />
       <div className="hand-wrap">
-        {advice && selected !== null && <HintPanel advice={advice} kind={kindOf(selected)} />}
+        {advice && selected !== null && <HintPanel advice={advice} kind={kindOf(selected)} odds={odds} />}
         {claims.length > 0 && (
           <div className="claim-choices" role="group" aria-label="可以鳴牌或榮和">
             <span className="claim-title">{seatName(view.pendingFrom!, n)}打出 {tileName(view.pendingTile!)}：</span>
@@ -297,7 +308,7 @@ function PlayerArea({ view, act, hintOn, claimOn }: { view: RView; act: (a: RAct
                 {view.pendingKind === 'kita' && a.type === 'ron' ? '搶北（榮和）' : view.pendingKind !== 'discard' && a.type === 'ron' ? '搶槓' : callLabel(a, view.pendingTile)}
               </button>
             ))}
-            {claimAdvice && <RiichiClaimHint advice={claimAdvice} />}
+            {claimAdvice && <RiichiClaimHint advice={claimAdvice} odds={claimOdds} />}
           </div>
         )}
         <div className="my-hand">
@@ -543,25 +554,35 @@ export function RiichiTableScreen({ level, rules, onExit }: { level: RiichiBotLe
   const handId = `${match.config.seed}:${match.handNumber}`
   useEffect(() => {
     if (!ended) return
+    let record: ReturnType<typeof riichiRecordOf>
     try {
-      const record = riichiRecordOf(ended)
-      const review = reviewRiichiRound(record, HUMAN)
-      const dealer = ended.config.dealer === HUMAN
-      const r = ended.result!
-      saveRiichiReplay({
-        id: handId,
-        at: Date.now(),
-        roundLabel: handTitle(ended.config.roundWind, ended.config.handIndex, ended.config.honba),
-        resultText: resultText(ended),
-        delta: r.deltas[HUMAN],
-        dealer,
-        counts: review.counts,
-        record,
-      }, riichiModeOf(ended.rules.players))
-      recordRiichiReview(handId, review, dealer, riichiModeOf(ended.rules.players))
+      record = riichiRecordOf(ended)
     } catch (e) {
-      console.error('日麻復盤失敗', e)
+      console.error('日麻牌譜建立失敗', e)
+      return
     }
+    // 含和了率模擬的完整復盤在背景執行緒做（大約一兩秒），算完才存牌譜、記進錯誤統計
+    reviewRiichiInBackground(record)
+      .catch((e) => {
+        console.error('和了率模擬失敗，改用快速分級', e)
+        return reviewRiichiRound(record, HUMAN)
+      })
+      .then((review) => {
+        const dealer = ended.config.dealer === HUMAN
+        const r = ended.result!
+        saveRiichiReplay({
+          id: handId,
+          at: Date.now(),
+          roundLabel: handTitle(ended.config.roundWind, ended.config.handIndex, ended.config.honba),
+          resultText: resultText(ended),
+          delta: r.deltas[HUMAN],
+          dealer,
+          counts: review.counts,
+          record,
+        }, riichiModeOf(ended.rules.players))
+        recordRiichiReview(handId, review, dealer, riichiModeOf(ended.rules.players))
+      })
+      .catch((e) => console.error('日麻復盤失敗', e))
   }, [ended, handId])
 
   if (match.finished || !round || !view) return <FinalScreen match={match} onRestart={restart} onExit={onExit} />

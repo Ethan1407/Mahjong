@@ -25,6 +25,10 @@ export interface RiichiOptionFact {
   doraLoss: number
   /** 打完聽牌時：每一種聽牌。 */
   waits: { tile: string; left: number; hasYaku: boolean; furiten: boolean }[]
+  /** 模擬的和了率（百分比，整數；沒有模擬時為 null）。 */
+  winPct: number | null
+  /** 和了時平均拿幾點（四捨五入到百位；沒有模擬或都沒和時為 null）。 */
+  avgPoints: number | null
   played: boolean
   fastest: boolean
   recommended: boolean
@@ -37,6 +41,9 @@ export interface RiichiClaimFact {
   thenDiscard: string | null
   yaku: string[]
   losesMenzen: boolean
+  /** 模擬的和了率（百分比，整數；榮和或沒有模擬時為 null）。 */
+  winPct: number | null
+  avgPoints: number | null
   chosen: boolean
   recommended: boolean
 }
@@ -61,6 +68,9 @@ export interface RiichiFacts {
   claim: { tile: string; choices: RiichiClaimFact[] } | null
   recommendation: { choice: string; reason: string }
 }
+
+const winPctOf = (o: { winRate: number } | null | undefined) => (o ? Math.round(o.winRate * 100) : null)
+const avgPointsOf = (o: { avgPoints: number | null } | null | undefined) => (o && o.avgPoints !== null ? Math.round(o.avgPoints / 100) * 100 : null)
 
 const REL4 = ['你', '下家', '對家', '上家']
 const REL3 = ['你', '下家', '上家']
@@ -99,6 +109,8 @@ export function buildRiichiFacts(d: RReviewedDecision, state: RRoundState, seat:
           thenDiscard: o.thenDiscard !== null ? tileName(o.thenDiscard) : null,
           yaku: o.yaku,
           losesMenzen: o.losesMenzen,
+          winPct: winPctOf(d.claimOdds?.[i]),
+          avgPoints: avgPointsOf(d.claimOdds?.[i]),
           chosen: i === chosen,
           recommended: i === c.recommended,
         })),
@@ -120,6 +132,8 @@ export function buildRiichiFacts(d: RReviewedDecision, state: RRoundState, seat:
           dangerPct: threat ? Math.round(o.danger * 100) : null,
           doraLoss: o.doraLoss,
           waits: o.waits.map((w) => ({ tile: tileName(w.kind), left: w.left, hasYaku: w.damaYaku, furiten: w.furiten })),
+          winPct: winPctOf(d.odds?.find((x) => x.kind === o.kind)),
+          avgPoints: avgPointsOf(d.odds?.find((x) => x.kind === o.kind)),
           played: o.kind === playedKind,
           fastest: o.kind === a.options[0].kind,
           recommended: o.kind === a.recommended,
@@ -135,10 +149,10 @@ export function buildRiichiFacts(d: RReviewedDecision, state: RRoundState, seat:
   }
 }
 
-/** 伺服器用：重播牌譜，找出第 stepIndex 步的復盤結果。 */
+/** 伺服器用：重播牌譜，找出第 stepIndex 步的復盤結果（這一手會跑和了率模擬，種子和畫面一樣）。 */
 export function riichiFactsFromRecord(record: RRoundRecord, stepIndex: number, seat: number): RiichiFacts {
   const states = replayRiichiRound(record)
-  const review = reviewRiichiRound(record, seat)
+  const review = reviewRiichiRound(record, seat, { odds: [stepIndex] })
   const d = review.decisions.find((x) => x.stepIndex === stepIndex)
   if (!d) throw new Error('這一步不是需要檢查的決定')
   return buildRiichiFacts(d, states[stepIndex], seat)
@@ -148,6 +162,12 @@ export function riichiTemplate(f: RiichiFacts): string {
   const parts: string[] = []
   if (f.issues.length === 0) parts.push(f.kind === 'claim' ? `這次選擇「${f.played}」，判斷得不錯。` : `${f.played}，這一手打得不錯。`)
   else parts.push(`這一手是${f.severity}：${f.issues.join('；')}。`)
+  const mine = f.options.find((o) => o.played)
+  const rec = f.options.find((o) => o.recommended)
+  if (mine?.winPct != null) {
+    const other = rec && !rec.played && rec.winPct != null ? `，打${rec.tile}約 ${rec.winPct}%` : ''
+    parts.push(`模擬和了率：打${mine.tile}約 ${mine.winPct}%${other}。`)
+  }
   if (f.recommendation.reason) parts.push(`建議${f.recommendation.choice ? `：${f.recommendation.choice}。` : '：'}${f.recommendation.reason}`)
   for (const c of f.categories) parts.push(`觀念：${c.hint}`)
   return parts.join('')
@@ -164,6 +184,7 @@ export const RIICHI_SYSTEM_PROMPT = `你是日本麻將（立直麻將）的教�
 - 只能提到 <facts> 裡出現的牌和數字，不要估計或編造其他數字，也不要猜別人手上有什麼牌。
 - 如果 sanma 是 true，這是三人麻將：沒有二到八萬、不能吃，北可以拔出來當北寶。
 - 如果 kind 是 claim，這一手是「別人打出一張牌，要不要吃、碰、槓」：choices 列出每一種選擇（之後的向聽數、進張、要再打哪張、還能做的役、會不會失去門前）。
+- winPct 是把看不到的牌隨機模擬很多次估計的和了率（百分比），avgPoints 是和了時平均拿幾點；是 null 就是沒有模擬，不要提。這是估計值，適合拿來比較打法。
 - 向聽數 0 代表聽牌，-1 代表和牌。「fastest」是牌效最好的打法，「recommended」是綜合考慮安全度和寶牌的建議，兩者可能不同。
 - 不要用標題、條列或 Markdown，直接寫一段話。`
 

@@ -15,6 +15,7 @@
     "bench": "tsx scripts/bench.ts",
     "train": "tsx scripts/train.ts",
     "calibrate": "tsx scripts/calibrateWinOdds.ts",
+    "calibrate:riichi": "tsx scripts/calibrateRiichiOdds.ts",
     "eval:explain": "tsx scripts/evalExplain.ts"
   },
   "dependencies": {
