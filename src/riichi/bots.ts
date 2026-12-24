@@ -4,30 +4,101 @@
  *   簡單：只看牌效，聽牌就立直，只碰役牌，不防守。
  *   普通：會看有沒有役才吃碰；有人立直時，自己還差很多就打安全牌。
  *   困難：防守看向聽數與手牌價值決定押或棄；牌效相同時留寶牌、赤寶牌；吃碰更謹慎。
+ *         第二版（HARD_TWEAKS）：一向聽看會不會變好形、聽牌看點數與振聽、有人威脅時鳴了能聽牌還是鳴、
+ *         副露三組的人有打點才當成威脅。
  * 三麻：三種難度都會拔北（北寶＋補一張），只有在做國士無雙時留著北。
  * 包牌：普通、困難不打會讓人確定大三元、大四喜的牌（有別的牌可以打時）。
  */
 import type { Rng } from '../engine'
-import { kokushiShanten, riichiDiscards, riichiShanten, type RiichiDiscardOption } from './hand'
+import { kokushiShanten, riichiDiscards, riichiShanten, riichiWaits, type RiichiDiscardOption } from './hand'
 import type { RBot } from './match'
 import type { RAction } from './round'
 import { doraFromIndicator, isRed, isYaochu, kindCounts, kindOf, NORTH } from './tiles'
 import { riichiVisibleCounts, type RView } from './view'
+import { scoreAgari } from './score'
 import type { Tile } from '../engine'
 
 export type RiichiBotLevel = 'easy' | 'normal' | 'hard'
+
+/**
+ * 困難機器人（第二版）的改進，每一項都可以單獨開關，用 npm run compare:riichi 量每一項的貢獻
+ * （配對比較，16000 局；數字是每局點數差，對第一版、其他家也是第一版）：
+ *   開著：shapeLook（約 +25）、waitChoice（+27 ±17）、callAttack（+12 ±21）、openThreat（+7 ±10）；
+ *         四項一起：四麻 +93 ±29、三麻 +115 ±48。
+ *   試過沒有變強、預設關：pushFold（約 −40，棄太多、和了率掉）、callTenpai（−135，失去門前立直）、
+ *         readDanger（−8 ±19）、valueKeep（−38 ±57）。
+ * 全部關掉就是第一版的困難機器人（HARD_V1_TWEAKS）。
+ */
+export interface HardTweaks {
+  /** 讀牌：壁（no chance）、one chance、副露的人只算有聽牌的機率、染手的人其他花色比較安全。 */
+  readDanger: boolean
+  /** 押引表：依聽牌好壞、打點、剩幾巡、有幾家立直決定押或棄（第一版是聽牌一律押、一向聽兩翻以上就押）。 */
+  pushFold: boolean
+  /** 一向聽時往前看一步：進張之後聽牌會是幾張的聽，偏好會變成好形的打法。 */
+  shapeLook: boolean
+  /** 進張差不多時留寶牌、做斷么。 */
+  valueKeep: boolean
+  /** 有人威脅時，吃碰後能聽牌（而且有役）還是會鳴。 */
+  callAttack: boolean
+  /** 門前一向聽時，吃碰後能直接聽牌（有役）也會鳴。 */
+  callTenpai: boolean
+  /** 副露三組的人，有寶牌、三元牌或在做染手才算威脅（四組一定算）。 */
+  openThreat: boolean
+  /** 選聽牌：每一種聽牌的剩餘張數 × 和了點數（沒役算 0、振聽打折），不只看張數。 */
+  waitChoice: boolean
+}
+export const HARD_TWEAKS: HardTweaks = {
+  readDanger: false,
+  pushFold: false,
+  shapeLook: true,
+  valueKeep: false,
+  callAttack: true,
+  callTenpai: false,
+  openThreat: true,
+  waitChoice: true,
+}
+export const HARD_V1_TWEAKS: HardTweaks = {
+  readDanger: false,
+  pushFold: false,
+  shapeLook: false,
+  valueKeep: false,
+  callAttack: false,
+  callTenpai: false,
+  openThreat: false,
+  waitChoice: false,
+}
+export const HARD_TWEAK_NAMES: Record<keyof HardTweaks, string> = {
+  readDanger: '讀牌（壁、one chance、副露與染手）',
+  pushFold: '押引表',
+  shapeLook: '一向聽看好形',
+  valueKeep: '留寶牌、做斷么',
+  callAttack: '有威脅時鳴牌聽牌',
+  callTenpai: '門前一向聽鳴牌聽牌',
+  openThreat: '副露的人有打點才算威脅',
+  waitChoice: '選聽牌看點數與振聽',
+}
 
 export const isValueKind = (v: RView, k: Tile) => k >= 31 || k === 27 + v.seats[v.seat].wind || k === 27 + v.roundWind
 
 // ─────────────────────────── 危險度 ───────────────────────────
 
-/** 誰有威脅：立直，或副露 2 組以上（有役牌、或看起來在做染手）。 */
-export function threatSeats(v: RView): number[] {
+/**
+ * 誰有威脅：立直，或副露 3 組以上。
+ * strictOpen（困難機器人第二版）：副露三組的人要有寶牌、赤寶牌、三元牌或在做染手才算。
+ */
+export function threatSeats(v: RView, strictOpen = false): number[] {
   return v.seats.map((_st, s) => s).filter((s) => {
     if (s === v.seat) return false
     const st = v.seats[s]
     if (st.riichi > 0) return true
-    return st.melds.filter((m) => m.type !== 'ankan').length >= 3
+    const open = st.melds.filter((m) => m.type !== 'ankan')
+    if (strictOpen && open.length === 3) {
+      const dora = v.doraIndicators.map((i) => doraFromIndicator(i, v.rules.players))
+      return (
+        open.some((m) => m.tiles.some((t) => isRed(t) || dora.includes(kindOf(t)))) || open.some((m) => kindOf(m.tiles[0]) >= 31) || flushSuitOf(v, s) !== null
+      )
+    }
+    return open.length >= 3
   })
 }
 
@@ -82,8 +153,60 @@ export function paoRiskSeat(v: RView, k: Tile, visible = riichiVisibleCounts(v))
   return null
 }
 
-export function totalDanger(v: RView, k: Tile, visible = riichiVisibleCounts(v)): number {
-  return threatSeats(v).reduce((a, s) => a + tileDanger(v, s, k, visible), 0)
+/** 所有有威脅的人加總的危險度。read：用讀牌的版本（困難機器人第二版）。 */
+export function totalDanger(v: RView, k: Tile, visible = riichiVisibleCounts(v), read = false, threats = threatSeats(v)): number {
+  if (!read) return threats.reduce((a, s) => a + tileDanger(v, s, k, visible), 0)
+  return threats.reduce((a, s) => a + tenpaiWeight(v, s) * readTileDanger(v, s, k, visible), 0)
+}
+
+/** 這一家有聽牌的機率（粗估）：立直 1；副露四組 0.9、三組 0.6。 */
+export function tenpaiWeight(v: RView, target: number): number {
+  const st = v.seats[target]
+  if (st.riichi > 0) return 1
+  const open = st.melds.filter((m) => m.type !== 'ankan').length
+  return open >= 4 ? 0.9 : open === 3 ? 0.6 : 0
+}
+
+/** 副露的人在做哪一種花色的染手（副露都是同一種花色、牌河裡那種花色很少），沒有就是 null。 */
+function flushSuitOf(v: RView, target: number): number | null {
+  const st = v.seats[target]
+  if (st.riichi > 0) return null
+  const open = st.melds.filter((m) => m.type !== 'ankan')
+  if (open.length < 2) return null
+  const suits = new Set(open.map((m) => kindOf(m.tiles[0])).filter((k) => k < 27).map((k) => Math.floor(k / 9)))
+  if (suits.size !== 1) return null
+  const suit = [...suits][0]
+  const inRiver = st.river.filter((r) => kindOf(r.tile) < 27 && Math.floor(kindOf(r.tile) / 9) === suit).length
+  return inRiver <= 1 ? suit : null
+}
+
+/**
+ * 讀牌版的危險度：在 tileDanger 的筋之外，加上
+ *   壁（no chance）：兩面要用到的牌四張都看得到，那一邊就不會是兩面；三張看得到（one chance）算一半。
+ *   染手：做某一色的人，其他花色的數牌比較安全。
+ */
+export function readTileDanger(v: RView, target: number, k: Tile, visible: number[]): number {
+  const base = tileDanger(v, target, k, visible)
+  if (base === 0 || k >= 27) return base
+  const flush = flushSuitOf(v, target)
+  if (flush !== null && Math.floor(k / 9) !== flush) return base * 0.15
+  const st = v.seats[target]
+  const riverKinds = new Set(st.river.map((r) => kindOf(r.tile)))
+  const r = k % 9
+  // 兩面的兩邊：下面 (r−2, r−1) 等 r 和 r−3；上面 (r+1, r+2) 等 r 和 r+3
+  const side = (a: number, b: number, other: number) => {
+    if (a < 0 || b > 8) return -1 // 沒有這一邊
+    if (other >= 0 && other <= 8 && riverKinds.has(k - r + other)) return 0 // 筋
+    const wall = Math.max(visible[k - r + a], visible[k - r + b])
+    return wall >= 4 ? 0 : wall === 3 ? 0.5 : 1
+  }
+  const sides = [side(r - 2, r - 1, r - 3), side(r + 1, r + 2, r + 3)].filter((x) => x >= 0)
+  if (sides.length === 0) return base
+  const ryanmen = sides.reduce((a, b) => a + b, 0) / sides.length
+  // 原本的筋判斷已經在 base 裡乘過 0.35；這裡重新算：沒有兩面的可能時剩 35%
+  const raw = r === 0 || r === 8 ? 0.45 : r === 1 || r === 7 ? 0.6 : 0.85
+  const left = 4 - visible[k]
+  return Math.min(base, raw * (0.35 + 0.65 * ryanmen) * (left <= 0 ? 0.3 : 1))
 }
 
 // ─────────────────────────── 副露與役 ───────────────────────────
@@ -133,7 +256,7 @@ export function doraValue(v: RView, k: Tile): number {
   return v.doraIndicators.filter((i) => doraFromIndicator(i, v.rules.players) === k).length
 }
 
-function chooseDiscard(v: RView, level: RiichiBotLevel, rng: Rng): RAction {
+function chooseDiscard(v: RView, level: RiichiBotLevel, rng: Rng, tweaks: HardTweaks = HARD_TWEAKS): RAction {
   const me = v.seats[v.seat]
   const discards = legalDiscardTiles(v)
   if (me.riichi > 0) return discards[0]
@@ -141,11 +264,17 @@ function chooseDiscard(v: RView, level: RiichiBotLevel, rng: Rng): RAction {
   const visible = riichiVisibleCounts(v)
   const options = riichiDiscards(kindCounts(v.hand), me.melds.length, visible, v.avail).filter((o) => legalKinds.has(o.kind))
   const best = options[0]
-  const threats = threatSeats(v)
+  const threats = threatSeats(v, level === 'hard' && tweaks.openThreat)
   let pick: RiichiDiscardOption = best
   if (level !== 'easy' && threats.length > 0) {
-    const fold = level === 'normal' ? best.shanten >= 2 : best.shanten >= 2 || (best.shanten === 1 && handValueGuess(v) < 2)
-    const danger = (o: RiichiDiscardOption) => totalDanger(v, o.kind, visible)
+    const read = level === 'hard' && tweaks.readDanger
+    const danger = (o: RiichiDiscardOption) => totalDanger(v, o.kind, visible, read, threats)
+    const fold =
+      level === 'normal'
+        ? best.shanten >= 2
+        : tweaks.pushFold
+          ? shouldFold(v, best, threats, danger(best))
+          : best.shanten >= 2 || (best.shanten === 1 && handValueGuess(v) < 2)
     if (fold) {
       pick = [...options].sort((a, b) => danger(a) - danger(b) || a.shanten - b.shanten || b.effectiveCount - a.effectiveCount)[0]
     } else if (level === 'hard') {
@@ -155,7 +284,11 @@ function chooseDiscard(v: RView, level: RiichiBotLevel, rng: Rng): RAction {
     }
   } else {
     const ties = options.filter((o) => o.shanten === best.shanten && o.effectiveCount === best.effectiveCount)
-    if (level === 'hard') {
+    if (level === 'hard' && tweaks.waitChoice && best.shanten === 0) {
+      pick = waitPick(v, options, visible) ?? ties[0]
+    } else if (level === 'hard' && (tweaks.shapeLook || tweaks.valueKeep)) {
+      pick = buildPick(v, options, visible, tweaks)
+    } else if (level === 'hard') {
       // 牌效一樣時：先打字牌（非役牌）、不打寶牌
       ties.sort((a, b) => keepScore(v, a.kind) - keepScore(v, b.kind))
       pick = ties[0]
@@ -170,6 +303,133 @@ function chooseDiscard(v: RView, level: RiichiBotLevel, rng: Rng): RAction {
   const riichi = discards.find((a) => a.tile === tile && a.riichi)
   if (riichi && shouldRiichi(v, level)) return riichi
   return { type: 'discard', seat: v.seat, tile }
+}
+
+/**
+ * 押引表（困難機器人第二版）：牌效最好的那張打出去之後的狀態。
+ *   聽牌：好形（剩 4 張以上）或打點夠（約 3 翻以上）就押；愚形又便宜、要打的牌又危險就棄。兩家立直時更保守。
+ *   一向聽：打點大（約 4 翻以上）、進張多、還有時間才押。
+ *   兩向聽以上：棄。
+ * 威脅只有副露的人（沒有人立直）時，照第一版的門檻（一向聽兩翻以上就押）。
+ */
+function shouldFold(v: RView, best: RiichiDiscardOption, threats: number[], bestDanger: number): boolean {
+  if (best.shanten >= 2) return true
+  const han = handValueGuess(v) + (v.dealer === v.seat ? 1 : 0)
+  const riichis = threats.filter((s) => v.seats[s].riichi > 0).length
+  if (riichis === 0) return best.shanten === 1 && han < 2
+  if (bestDanger < 0.15) return false // 牌效最好的那張本來就不危險
+  if (best.shanten === 0) {
+    const good = best.effectiveCount >= 4
+    if (riichis >= 2) return !(good && han >= 2) && han < 4
+    return !good && han < 3
+  }
+  return !(han >= 4 && best.effectiveCount >= 12 && v.wallLeft >= 24)
+}
+
+/**
+ * 沒有威脅時的打牌（困難機器人第二版）：同向聽數、進張不要差太多的打法裡，
+ * 一向聽時看進張之後的聽牌張數（好形），再加上留寶牌、做斷么的價值。
+ */
+function buildPick(v: RView, options: RiichiDiscardOption[], visible: number[], tweaks: HardTweaks): RiichiDiscardOption {
+  const best = options[0]
+  const cands = options.filter((o) => o.shanten === best.shanten && o.effectiveCount >= best.effectiveCount * 0.6)
+  const meldCount = v.seats[v.seat].melds.length
+  const counts = kindCounts(v.hand)
+  const yaochu = v.hand.filter((t) => isYaochu(kindOf(t))).length
+  const tanyaoOk = v.rules.kuitan || v.seats[v.seat].melds.every((m) => m.type === 'ankan')
+  let pick = cands[0]
+  let bestScore = -Infinity
+  for (const o of cands) {
+    let score = o.effectiveCount
+    if (tweaks.shapeLook && best.shanten === 1) score = shapeScore(counts, o, meldCount, visible, v.avail) / 5
+    if (tweaks.valueKeep) {
+      score -= doraValue(v, o.kind) * 3
+      if (tanyaoOk && yaochu <= 3 && isYaochu(o.kind)) score += 1
+    }
+    score -= keepScore(v, o.kind) * 0.01
+    if (score > bestScore) {
+      bestScore = score
+      pick = o
+    }
+  }
+  return pick
+}
+
+/**
+ * 聽牌時選打哪張：每一種聽牌剩幾張 × 和了點數（門前算立直、副露算默聽；沒役算 0），
+ * 振聽（聽的牌自己打過）只能自摸，打 4 折。
+ */
+function waitPick(v: RView, options: RiichiDiscardOption[], visible: number[]): RiichiDiscardOption | null {
+  let pick: RiichiDiscardOption | null = null
+  let bestValue = -1
+  for (const o of options) {
+    if (o.shanten !== 0) continue
+    const value = tenpaiValue(v, o, visible)
+    if (value > bestValue) {
+      bestValue = value
+      pick = o
+    }
+  }
+  return pick
+}
+
+/** 打 o 聽牌時的價值：每一種聽牌剩幾張 × 榮和點數（門前算立直；沒役算 0），振聽打 4 折。 */
+export function tenpaiValue(v: RView, o: RiichiDiscardOption, visible: number[]): number {
+  const me = v.seats[v.seat]
+  const menzen = me.melds.every((m) => m.type === 'ankan')
+  const riverKinds = new Set(me.river.map((r) => kindOf(r.tile)))
+  const mult = v.dealer === v.seat ? 6 : 4
+  const hand = [...v.hand]
+    hand.splice(hand.indexOf(physicalFor(v, o.kind)), 1)
+    const furiten = o.effective.some((w) => riverKinds.has(w))
+    let value = 0
+    for (const w of o.effective) {
+      const left = Math.max(0, 4 - visible[w])
+      if (left === 0) continue
+      const r = scoreAgari(
+        {
+          hand: [...hand, w],
+          melds: me.melds,
+          winTile: w,
+          tsumo: false,
+          seatWind: me.wind,
+          roundWind: v.roundWind,
+          riichi: menzen ? 1 : 0,
+          doraIndicators: v.doraIndicators,
+          players: v.rules.players,
+          kita: me.kita,
+        },
+        v.rules,
+      )
+      if (r) value += left * r.base * mult
+    }
+  return furiten ? value * 0.4 : value
+}
+
+/** 一向聽打掉 o 之後：每一種進張（剩幾張）× 摸到後能聽的張數，加總。 */
+function shapeScore(counts: number[], o: RiichiDiscardOption, meldCount: number, visible: number[], avail: readonly boolean[] | undefined): number {
+  const x = [...counts]
+  x[o.kind]--
+  let total = 0
+  for (const t of o.effective) {
+    const left = Math.max(0, 4 - visible[t])
+    if (left === 0) continue
+    x[t]++
+    let bestWait = 0
+    for (let d = 0; d < 34; d++) {
+      if (x[d] === 0 || d === t) continue
+      x[d]--
+      if (riichiShanten(x, meldCount) === 0) {
+        const waits = riichiWaits(x, meldCount, avail)
+        const n = waits.reduce((a, w) => a + Math.max(0, 4 - visible[w] - (w === t ? 1 : 0)), 0)
+        if (n > bestWait) bestWait = n
+      }
+      x[d]++
+    }
+    x[t]--
+    total += left * bestWait
+  }
+  return total
 }
 
 /** 留牌的價值（越低越先打）。 */
@@ -201,7 +461,7 @@ function shouldRiichi(v: RView, level: RiichiBotLevel): boolean {
 // ─────────────────────────── 鳴牌 ───────────────────────────
 
 /** 機器人的鳴牌決定（吃碰建議也用困難機器人的判斷）。 */
-export function chooseClaim(v: RView, level: RiichiBotLevel): RAction {
+export function chooseClaim(v: RView, level: RiichiBotLevel, tweaks: HardTweaks = HARD_TWEAKS): RAction {
   const pass: RAction = { type: 'pass', seat: v.seat }
   const ron = v.legal.find((a) => a.type === 'ron')
   if (ron) return ron
@@ -214,7 +474,9 @@ export function chooseClaim(v: RView, level: RiichiBotLevel): RAction {
     const pon = calls.find((a) => a.type === 'pon')
     return pon && isValueKind(v, k) ? pon : pass
   }
-  if (threatSeats(v).length > 0 && level === 'hard') return pass
+  const hard2 = level === 'hard'
+  const threatened = threatSeats(v, hard2 && tweaks.openThreat).length > 0
+  if (threatened && hard2 && !tweaks.callAttack) return pass
   const counts = kindCounts(v.hand)
   const now = riichiShanten(counts, me.melds.length)
   // 門前好形就不鳴（役牌碰除外）
@@ -227,7 +489,9 @@ export function chooseClaim(v: RView, level: RiichiBotLevel): RAction {
     if (!callHasYaku(v, rest, meldKinds)) continue
     const after = Math.min(...riichiDiscards(kindCounts(rest), me.melds.length + 1, undefined, v.avail).map((o) => o.shanten))
     if (after >= now) continue
-    if (menzen && now <= 1 && !(a.type === 'pon' && isValueKind(v, k))) continue
+    if (menzen && now <= 1 && !(a.type === 'pon' && isValueKind(v, k)) && !(hard2 && tweaks.callTenpai && after === 0)) continue
+    // 有威脅時只在鳴了能聽牌時鳴（callAttack）
+    if (hard2 && threatened && after > 0) continue
     if (!best || after < best.shanten) best = { a, shanten: after }
   }
   return best?.a ?? pass
@@ -236,9 +500,9 @@ export function chooseClaim(v: RView, level: RiichiBotLevel): RAction {
 // ─────────────────────────── 機器人 ───────────────────────────
 
 /** discard：換掉「打哪張」的判斷（自我對打學出來的機器人用），其他沿用這個難度。 */
-export function riichiBot(level: RiichiBotLevel, discard: RBot = (v, rng) => chooseDiscard(v, level, rng)): RBot {
+export function riichiBot(level: RiichiBotLevel, discard: RBot = (v, rng) => chooseDiscard(v, level, rng), tweaks: HardTweaks = HARD_TWEAKS): RBot {
   return (v, rng) => {
-    if (v.phase === 'claim') return chooseClaim(v, level)
+    if (v.phase === 'claim') return chooseClaim(v, level, tweaks)
     const tsumo = v.legal.find((a) => a.type === 'tsumo')
     if (tsumo) return tsumo
     const kyuushu = v.legal.find((a) => a.type === 'kyuushu')
@@ -260,6 +524,9 @@ export function riichiBot(level: RiichiBotLevel, discard: RBot = (v, rng) => cho
     return discard(v, rng)
   }
 }
+
+/** 指定改進開關的困難機器人（比較用）。 */
+export const riichiHardBot = (tweaks: HardTweaks): RBot => riichiBot('hard', (v, rng) => chooseDiscard(v, 'hard', rng, tweaks), tweaks)
 
 /** 要不要拔北：幾乎都要（多一翻又多摸一張），做國士無雙時留著。 */
 export function shouldKita(v: RView): boolean {

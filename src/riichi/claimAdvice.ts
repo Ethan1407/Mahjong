@@ -5,7 +5,7 @@
  * 建議用困難機器人的判斷（bots.ts 的 chooseClaim）；能榮和時一律建議榮和。
  */
 import type { Tile } from '../engine'
-import { callYakuPaths, chooseClaim, threatSeats } from './bots'
+import { HARD_TWEAKS, callYakuPaths, chooseClaim, threatSeats } from './bots'
 import { riichiDiscards, riichiEffective, riichiShanten } from './hand'
 import type { RAction } from './round'
 import { kindCounts, kindOf, sortHand, tileName } from './tiles'
@@ -118,7 +118,7 @@ export function riichiClaimAdvice(v: RView): RiichiClaimAdvice | null {
   options.sort((a, b) => order(a.action) - order(b.action))
   const decision = chooseClaim(v, 'hard')
   const recommended = Math.max(0, options.findIndex((o) => sameAction(o.action, decision)))
-  const threat = threatSeats(v).length > 0
+  const threat = threatSeats(v, HARD_TWEAKS.openThreat).length > 0
   return { tile, from: v.pendingFrom!, options, recommended, reason: reasonFor(options, recommended, threat), threat }
 }
 
@@ -134,7 +134,7 @@ function reasonFor(options: RiichiClaimOption[], rec: number, threat: boolean): 
     return `${r.label}之後 ${r.shanten === 0 ? '聽牌' : `${r.shanten} 向聽`}${faster ? `，比不喊快一步` : ''}，而且還有役（${r.yaku.join('、')}）。`
   }
   const calls = options.filter((o) => o.action.type !== 'pass' && o.action.type !== 'ron')
-  if (threat) return '有人立直或副露很多，先不要喊，保留安全牌比較好。'
+  if (threat) return '有人立直或副露很多，喊了也還沒聽牌，先不要喊，保留安全牌比較好。'
   if (calls.length > 0 && calls.every((o) => o.yaku.length === 0)) return '喊了以後沒有役，就算聽牌也不能和，不要喊。'
   if (calls.length > 0 && calls.every((o) => o.shanten >= pass.shanten)) return '喊了也不會變快，還會失去門前（不能立直），不划算。'
   return '門前的手可以立直，喊了反而會變便宜，先不要喊。'

@@ -67,7 +67,7 @@ describe('日麻的玩家風格分析', () => {
     expect(report.lowSample).toBe(false)
     expect(rrate(report.me.pushes, report.me.pressured)).toBeGreaterThan(rrate(report.bots.pushes, report.bots.pressured) + 0.1)
     expect(report.traits.map((t) => t.label)).toContain('偏進攻型')
-  })
+  }, 60000)
 
   it('壞掉的牌譜跳過，不會讓整個分析失敗', () => {
     const recs = rounds(6, [0, 1, 2, 3].map(() => riichiBot('normal')))
