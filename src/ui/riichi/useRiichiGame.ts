@@ -22,7 +22,7 @@ const CLAIM_DELAY = 300
 function newMatch(rules: Partial<RiichiRules>): RMatchState {
   const seed = randomSeed()
   // 起家隨機（用種子決定，重播時一樣）
-  return startRiichiMatch({ seed, firstDealer: seed % 4, rules })
+  return startRiichiMatch({ seed, firstDealer: seed % (rules.players === 3 ? 3 : 4), rules })
 }
 
 export function useRiichiGame(level: RiichiBotLevel, rules: Partial<RiichiRules>) {

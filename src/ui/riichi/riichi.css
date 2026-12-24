@@ -215,3 +215,24 @@
   margin-left: 2px;
   vertical-align: middle;
 }
+
+/* 三麻：拔出來的北（北寶） */
+.kita-meld {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 3px;
+  border: 1px dashed rgba(255, 214, 102, 0.7);
+  border-radius: 4px;
+}
+.kita-meld::before {
+  content: '北寶';
+  font-size: 0.62rem;
+  line-height: 1.1;
+  color: #ffd666;
+  white-space: nowrap;
+  margin-right: 1px;
+}
+.replay-hand .kita-meld::before {
+  color: #a86b00;
+}

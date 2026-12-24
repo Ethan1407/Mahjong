@@ -4,16 +4,18 @@
  */
 
 export interface RiichiRules {
+  /** 人數：4 = 四人麻將、3 = 三人麻將（拿掉 2–8 萬，不能吃）。 */
+  players: 3 | 4
   /** 東風戰（東場 4 局）或半莊戰（東、南場各 4 局）。 */
   length: 'tonpuu' | 'hanchan'
   /** 起始點數。 */
   startPoints: number
   /** 返點：結束時用來算成績（低於這個數字的人得分是負的）。 */
   returnPoints: number
-  /** 順位馬：第一名到第四名額外加減的分數（以千點為單位）。 */
-  uma: [number, number, number, number]
-  /** 赤寶牌張數：0、3（萬筒條各一張）、4（筒子兩張）。 */
-  akaDora: 0 | 3 | 4
+  /** 順位馬：第一名到最後一名額外加減的分數（以千點為單位），長度和人數一樣。 */
+  uma: number[]
+  /** 赤寶牌張數：0、2（三麻：筒條各一張）、3（萬筒條各一張）、4（筒子兩張）。 */
+  akaDora: 0 | 2 | 3 | 4
   /** 喰斷：副露也算斷么九。 */
   kuitan: boolean
   /** 一炮雙響：兩家同時榮和都算；關掉就是頭跳（只算打牌者之後最近的一家）。 */
@@ -36,6 +38,14 @@ export interface RiichiRules {
   agariYame: boolean
   /** 連風牌（自風又是場風）當雀頭算 4 符；關掉算 2 符。 */
   doubleWindPair4: boolean
+  /** 拔北（三麻）：北可以拿出來放在旁邊當寶牌（北寶），再從嶺上補一張。 */
+  kita: boolean
+  /** 自摸損（三麻）：自摸時不付缺席那一家的份，拿得比榮和少；關掉就由另外兩家平分那一份（折半）。 */
+  tsumoLoss: boolean
+  /** 每一本場加多少點（總額）：榮和由放銃者付，自摸時其他家平分。四麻 300、雀魂三麻 1000。 */
+  honbaPoints: number
+  /** 荒牌流局的不聽罰符總額：四麻 3000、三麻 2000。 */
+  notenPenalty: number
 }
 
 export const MAJSOUL_RULES: RiichiRules = {
@@ -55,6 +65,28 @@ export const MAJSOUL_RULES: RiichiRules = {
   tobi: true,
   agariYame: true,
   doubleWindPair4: true,
+  players: 4,
+  kita: false,
+  tsumoLoss: false,
+  honbaPoints: 300,
+  notenPenalty: 3000,
+}
+
+/**
+ * 雀魂式三人麻將：108 張（拿掉 2–8 萬）、不能吃、拔北、赤寶牌 2 張（筒條各一）、
+ * 起始 35000 點、返點 40000、順位馬 +15／0／−15、自摸折半（沒有自摸損）、每本場 1000 點、不聽罰符 2000。
+ */
+export const SANMA_RULES: RiichiRules = {
+  ...MAJSOUL_RULES,
+  players: 3,
+  startPoints: 35000,
+  returnPoints: 40000,
+  uma: [15, 0, -15],
+  akaDora: 2,
+  kita: true,
+  tsumoLoss: false,
+  honbaPoints: 1000,
+  notenPenalty: 2000,
 }
 
 export const DEFAULT_RIICHI_RULES = MAJSOUL_RULES
@@ -91,3 +123,16 @@ export const RIICHI_PRESETS: readonly RiichiPreset[] = [
     },
   },
 ]
+
+export const SANMA_PRESETS: readonly RiichiPreset[] = [
+  { id: 'majsoul-sanma', name: '雀魂式三麻（預設）', note: '拔北、赤寶牌 2 張、自摸折半、每本場 1000 點', rules: SANMA_RULES },
+  {
+    id: 'sanma-tsumoson',
+    name: '有自摸損',
+    note: '和雀魂式一樣，但自摸時缺席那家的份不付（自摸拿得比榮和少）',
+    rules: { ...SANMA_RULES, tsumoLoss: true },
+  },
+]
+
+/** 規則裡的人數（舊的牌譜沒有這個欄位，當作四人）。 */
+export const playersOf = (rules: Partial<RiichiRules> | undefined): 3 | 4 => (rules?.players === 3 ? 3 : 4)

@@ -4,9 +4,10 @@
  * 推薦的順序：
  *   有人立直（或副露很多）而且自己還差 2 向聽以上 → 打最安全的牌（棄和）。
  *   其他情況 → 向聽數低、進張多的；差不多時挑比較安全、不拆寶牌的。
+ * 三麻可以拔北時，建議先拔北（kita = true），拔完補牌後再看打哪張。
  */
 import type { Tile } from '../engine'
-import { threatSeats, tileDanger } from './bots'
+import { shouldKita, threatSeats, tileDanger } from './bots'
 import { riichiDiscards, riichiWaits } from './hand'
 import { pointsText, scoreAgari, type AgariContext } from './score'
 import { doraFromIndicator, isRed, kindCounts, kindOf } from './tiles'
@@ -53,6 +54,8 @@ export interface RiichiAdvice {
   threats: number[]
   /** 正在棄和。 */
   folding: boolean
+  /** 建議先拔北（三麻）。 */
+  kita: boolean
 }
 
 function waitInfo(v: RView, hand: Tile[], kind: Tile, visible: number[], riverKinds: Set<Tile>): WaitInfo {
@@ -67,6 +70,8 @@ function waitInfo(v: RView, hand: Tile[], kind: Tile, visible: number[], riverKi
     roundWind: v.roundWind,
     riichi: 0,
     doraIndicators: v.doraIndicators,
+    players: v.rules.players,
+    kita: me.kita,
   }
   const dama = scoreAgari(base, v.rules)
   const menzen = me.melds.every((m) => m.type === 'ankan')
@@ -85,20 +90,21 @@ function waitInfo(v: RView, hand: Tile[], kind: Tile, visible: number[], riverKi
 export function riichiAdvice(v: RView): RiichiAdvice | null {
   const discards = v.legal.filter((a): a is Extract<typeof a, { type: 'discard' }> => a.type === 'discard')
   if (discards.length === 0) return null
+  const kita = v.legal.some((a) => a.type === 'kita') && shouldKita(v)
   const me = v.seats[v.seat]
   const visible = riichiVisibleCounts(v)
   const legalKinds = new Set(discards.map((a) => kindOf(a.tile)))
   const riichiKinds = new Set(discards.filter((a) => a.riichi).map((a) => kindOf(a.tile)))
   const threats = threatSeats(v)
   const riverKinds = new Set(me.river.map((r) => kindOf(r.tile)))
-  const doraKinds = v.doraIndicators.map(doraFromIndicator)
-  const base = riichiDiscards(kindCounts(v.hand), me.melds.length, visible).filter((o) => legalKinds.has(o.kind))
+  const doraKinds = v.doraIndicators.map((i) => doraFromIndicator(i, v.rules.players))
+  const base = riichiDiscards(kindCounts(v.hand), me.melds.length, visible, v.avail).filter((o) => legalKinds.has(o.kind))
   const options: RiichiDiscardAdvice[] = base.map((o) => {
     const phys = discards.filter((a) => kindOf(a.tile) === o.kind && !a.riichi).map((a) => a.tile)
     const tile = phys.find((t) => !isRed(t)) ?? phys[0]
     const rest = [...v.hand]
     rest.splice(rest.indexOf(tile), 1)
-    const waits = o.shanten === 0 ? riichiWaits(kindCounts(rest), me.melds.length).map((k) => waitInfo(v, rest, k, visible, new Set([...riverKinds, o.kind]))) : []
+    const waits = o.shanten === 0 ? riichiWaits(kindCounts(rest), me.melds.length, v.avail).map((k) => waitInfo(v, rest, k, visible, new Set([...riverKinds, o.kind]))) : []
     return {
       kind: o.kind,
       tile,
@@ -133,5 +139,6 @@ export function riichiAdvice(v: RView): RiichiAdvice | null {
       reason = `打這張後 ${pick.shanten} 向聽，有效進張 ${pick.effectiveCount} 張，是最快的打法。`
     }
   }
-  return { options, recommended: pick.kind, reason, threats, folding }
+  if (kita) reason = '先拔北：北是寶牌，拔出去多 1 翻，還能從嶺上補一張牌。補牌後再決定打哪張。'
+  return { options, recommended: pick.kind, reason, threats, folding, kita }
 }

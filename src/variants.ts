@@ -46,9 +46,9 @@ export const VARIANTS: readonly VariantInfo[] = [
     id: 'sanma',
     name: '三人麻將',
     subtitle: '三麻',
-    description: '三人對局，拿掉二到八萬，牌型更容易做大。',
-    highlights: ['3 人對局', '去掉 2–8 萬，共 108 張', '節奏比四人更快'],
-    available: false,
+    description: '日麻的三人版：拿掉二到八萬、不能吃，北拿出來當寶牌，牌型更容易做大。',
+    highlights: ['3 人對局，不能吃', '去掉 2–8 萬，共 108 張', '拔北：北當寶牌'],
+    available: true,
     engine: { players: 3, handSize: 13, totalSets: 4, tileCount: 108, hasFlowers: false },
   },
 ]

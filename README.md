@@ -1,8 +1,8 @@
 # 台灣麻將教練
 
-用來學習台灣十六張麻將的網頁：一位真人玩家對三個機器人，打牌時系統即時分析每一張牌的進攻效率與放槍風險。也可以打日本麻將（立直麻將）。
+用來學習台灣十六張麻將的網頁：一位真人玩家對三個機器人，打牌時系統即時分析每一張牌的進攻效率與放槍風險。也可以打日本麻將（立直麻將）和三人麻將。
 
-- 規則規格：[docs/RULES.md](docs/RULES.md)（台麻）、[docs/RULES_RIICHI.md](docs/RULES_RIICHI.md)（日麻）
+- 規則規格：[docs/RULES.md](docs/RULES.md)（台麻）、[docs/RULES_RIICHI.md](docs/RULES_RIICHI.md)（日麻）、[docs/RULES_SANMA.md](docs/RULES_SANMA.md)（三麻）
 - 技術：Vite + React + TypeScript。所有規則、機器人與分析都在瀏覽器執行，
   建置結果是純靜態檔案，可以免費部署到 Vercel / Netlify / Cloudflare Pages / GitHub Pages。
   唯一的伺服器端功能是復盤時的「AI 解說」（Vercel 函式 `api/explain.js`），沒有它其他功能照常運作。
@@ -55,7 +55,19 @@
 - 失誤統計（`src/riichiStorage.ts`）：和台麻分開記，個人中心顯示最常犯的錯誤、當莊與否的失誤率和最近 20 局的牌譜。
 - AI 解說（`explain.ts`）：和台麻同一個 `/api/explain`，依牌譜的 `variant` 分流；伺服器自己重播、復盤後整理事實，解說一樣要通過牌名和數字的檢查，否則改用模板解說。
 
-還沒有：日麻的胡牌機率模擬、包牌；三人麻將之後再做。
+還沒有：日麻的胡牌機率模擬、包牌。
+
+### 三人麻將
+
+開始畫面選「三人麻將」。預設雀魂式三麻：108 張（拿掉 2–8 萬）、不能吃、拔北、赤寶牌 2 張、起始 35000 點、自摸折半（也可以選有自摸損），細節見 [docs/RULES_SANMA.md](docs/RULES_SANMA.md)。
+
+三麻沒有另外寫一套程式：日麻的規則設定多了人數（`players: 3`），引擎、機器人、出牌與碰槓建議、復盤、失誤統計、AI 解說都直接支援三人：
+
+- 規則引擎：三人的座位、風、局數；拔北（北寶、嶺上補牌、搶北）；兩家付錢的自摸（折半或自摸損）、每本場 1000 點、不聽罰符 2000（`round.ts`、`score.ts`）。
+- 分析：有效進張和聽牌不算牌山裡沒有的 2–8 萬；能拔北時建議先拔；復盤多一種失誤「北沒有拔」。
+- 牌桌：三個座位（沒有對家），北寶放在副露旁邊。
+- 教學（`src/tutorial/sanma.ts`）：三麻和四麻的差別、不能吃、拔北、寶牌與手牌價值。
+- 失誤統計和牌譜和四麻分開存，個人中心有自己的「三人麻將」區塊。
 
 ### 演算法的檢查
 
@@ -83,7 +95,7 @@ npm run build      # 建置到 dist/（也會產生 api/explain.js）
 src/
   variants.ts      玩法清單（台麻、日麻、三麻；新增玩法在此登記）
   difficulty.ts    機器人難度清單
-  riichi/          日本麻將（規則引擎、一局與一場的流程、機器人、出牌與吃碰建議、牌譜、復盤、AI 解說；畫面在 ui/riichi/）
+  riichi/          日本麻將與三人麻將（規則引擎、一局與一場的流程、機器人、出牌與吃碰建議、牌譜、復盤、AI 解說；畫面在 ui/riichi/）
   riichiStorage.ts 日麻的牌譜與失誤統計（localStorage）
   ui/              畫面元件：ReplayScreen（復盤：逐手播放、標出失誤）、SetupScreen（選玩法與難度）、TableScreen（牌桌）、ClaimHint（吃碰建議）、TutorialScreen（教學）、Tour（首次進入導覽）、Tile（牌面）
   tutorial/        教學模式劇本，各玩法分開（taiwan16.ts：入門、基本玩法、進階術語、打牌策略；riichi.ts：日麻；三麻之後加入），每一步都有測試驗證
@@ -117,6 +129,7 @@ src/
     __tests__/     單元測試；bruteforce.test.ts 用暴力窮舉的慢版本（reference.ts）對答案
 docs/RULES.md      規則規格（程式以此為準）
 docs/RULES_RIICHI.md  日麻的規則規格
+docs/RULES_SANMA.md   三麻的規則規格
 scripts/simulate.ts  命令列模擬器
 scripts/calibrateWinOdds.ts  胡牌機率模擬的校準
 scripts/evalExplain.ts  AI 解說的評估
@@ -137,5 +150,5 @@ server/            Vercel 函式原始碼：AI 解說（api/explain.js）、截�
 | 5 | 打牌分析：進攻效率、機會成本、放槍風險、他人需求、綜合建議 | ✅ |
 | 6 | 對局復盤（牌譜、失誤分級、錯誤統計與圖表、復盤畫面、胡牌機率模擬、AI 解說）、吃碰建議、新手教學（打牌策略課程、首次進入導覽） | ✅ |
 | 7 | 動畫、音效、手機版、部署（Vercel） | ✅ |
-| 8 | 其他玩法：日本麻將（規則引擎、對局、機器人、牌桌、出牌建議、教學；吃碰建議、復盤、失誤統計、AI 解說）✅；三人麻將 ⬜ | 🟡 |
+| 8 | 其他玩法：日本麻將（規則引擎、對局、機器人、牌桌、出牌建議、教學；吃碰建議、復盤、失誤統計、AI 解說）✅；三人麻將（拔北、三人計分，分析與教學都支援）✅ | ✅ |
 | 9 | 進階：台數規則可調、暴力窮舉與模擬器檢查、截圖辨識手牌、自我對打學習、玩家風格分析 | ✅ |

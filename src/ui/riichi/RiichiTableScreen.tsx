@@ -24,14 +24,12 @@ import {
 import { useAssist } from '../assist'
 import { Tile, type TileSize } from '../Tile'
 import { HUMAN, useRiichiGame } from './useRiichiGame'
-import { MeldView, RTile, seatName } from './parts'
+import { KitaView, MeldView, RTile, seatName, seatPos } from './parts'
 import { RiichiClaimHint } from './RiichiClaimHint'
 import { RiichiReplayScreen, resultText } from './RiichiReplayScreen'
-import { recordRiichiReview, saveRiichiReplay } from '../../riichiStorage'
+import { recordRiichiReview, riichiModeOf, saveRiichiReplay } from '../../riichiStorage'
 import './riichi.css'
 
-const REL_POS = ['bottom', 'right', 'top', 'left'] as const
-const rel = (seat: number) => (seat - HUMAN + 4) % 4
 const WIND = ['東', '南', '西', '北']
 
 const signedPts = (n: number) => (n > 0 ? `+${n}` : `${n}`)
@@ -40,11 +38,12 @@ const signedPts = (n: number) => (n > 0 ? `+${n}` : `${n}`)
 // ─────────────────────────── 座位 ───────────────────────────
 
 function SeatBadge({ sv, seat, view }: { sv: RSeatView; seat: number; view: RView }) {
+  const n = view.seats.length
   const active = view.phase === 'discard' && view.turn === seat
   return (
     <div className={`seat-badge${active ? ' active' : ''}`}>
       <span className="seat-wind">{WIND[sv.wind]}</span>
-      <span className="seat-name">{seatName(seat)}</span>
+      <span className="seat-name">{seatName(seat, n)}</span>
       {seat === view.dealer && <span className="dealer-chip">莊</span>}
       <span className="seat-score">{sv.score}</span>
       {sv.riichi > 0 && (
@@ -56,21 +55,23 @@ function SeatBadge({ sv, seat, view }: { sv: RSeatView; seat: number; view: RVie
   )
 }
 
-function Melds({ sv, seat, size }: { sv: RSeatView; seat: number; size: TileSize }) {
-  if (sv.melds.length === 0) return null
+function Melds({ sv, seat, size, players }: { sv: RSeatView; seat: number; size: TileSize; players: number }) {
+  if (sv.melds.length === 0 && sv.kita.length === 0) return null
   return (
     <div className="melds">
       {sv.melds.map((m, i) => (
-        <MeldView key={i} m={m} owner={seat} size={size} />
+        <MeldView key={i} m={m} owner={seat} size={size} players={players} />
       ))}
+      <KitaView tiles={sv.kita} size={size} />
     </div>
   )
 }
 
 function OpponentArea({ seat, view, revealed }: { seat: number; view: RView; revealed?: TileId[] }) {
   const sv = view.seats[seat]
+  const n = view.seats.length
   return (
-    <section className={`seat-area seat-${REL_POS[rel(seat)]}`} aria-label={seatName(seat)}>
+    <section className={`seat-area seat-${seatPos(seat, n)}`} aria-label={seatName(seat, n)}>
       <SeatBadge sv={sv} seat={seat} view={view} />
       {revealed ? (
         <div className="revealed-hand">
@@ -83,7 +84,7 @@ function OpponentArea({ seat, view, revealed }: { seat: number; view: RView; rev
           <Tile back size="xs" /> × {sv.handCount}
         </div>
       )}
-      <Melds sv={sv} seat={seat} size="xs" />
+      <Melds sv={sv} seat={seat} size="xs" players={n} />
     </section>
   )
 }
@@ -92,10 +93,11 @@ function OpponentArea({ seat, view, revealed }: { seat: number; view: RView; rev
 
 function River({ seat, view }: { seat: number; view: RView }) {
   const sv = view.seats[seat]
+  const n = view.seats.length
   const last = sv.river.length - 1
   const pendingHere = view.phase === 'claim' && view.pendingFrom === seat && view.pendingKind === 'discard'
   return (
-    <div className={`river river-${REL_POS[rel(seat)]} riichi-river`} aria-label={`${seatName(seat)}的牌河`}>
+    <div className={`river river-${seatPos(seat, n)} riichi-river`} aria-label={`${seatName(seat, n)}的牌河`}>
       {sv.river.map((r, i) => (
         <RTile
           key={i}
@@ -126,8 +128,8 @@ function DoraBox({ view }: { view: RView }) {
 
 function Center({ view, match }: { view: RView; match: RMatchState }) {
   return (
-    <div className="center">
-      {[0, 1, 2, 3].map((s) => (
+    <div className={`center${view.seats.length === 3 ? ' sanma' : ''}`}>
+      {view.seats.map((_sv, s) => (
         <River key={s} seat={s} view={view} />
       ))}
       <div className="center-info">
@@ -137,7 +139,7 @@ function Center({ view, match }: { view: RView; match: RMatchState }) {
           剩 <strong>{view.wallLeft}</strong> 張
         </div>
         <div className="sticks">
-          <span title="本場：每本場和了多 300 點">本場 {view.honba}</span>
+          <span title={`本場：每本場和了多 ${view.rules.honbaPoints} 點`}>本場 {view.honba}</span>
           <span title="供託：桌上的立直棒，下一個和了的人拿走">供託 {view.kyoutaku}</span>
         </div>
       </div>
@@ -220,6 +222,7 @@ function callLabel(a: RAction, tile: TileId | null): string {
 
 function PlayerArea({ view, act, hintOn, claimOn }: { view: RView; act: (a: RAction) => void; hintOn: boolean; claimOn: boolean }) {
   const me = view.seats[HUMAN]
+  const n = view.seats.length
   const [selected, setSelected] = useState<TileId | null>(null)
   const [riichiMode, setRiichiMode] = useState(false)
   const myTurn = view.phase === 'discard' && view.turn === HUMAN
@@ -271,18 +274,19 @@ function PlayerArea({ view, act, hintOn, claimOn }: { view: RView; act: (a: RAct
       mark={rec === t ? '建議' : riichiMode && riichiTiles.has(t) ? '立直' : undefined}
     />
   )
-  const special = view.legal.filter((a) => a.type === 'tsumo' || a.type === 'ankan' || a.type === 'kakan' || a.type === 'kyuushu')
+  const special = view.legal.filter((a) => a.type === 'tsumo' || a.type === 'kita' || a.type === 'ankan' || a.type === 'kakan' || a.type === 'kyuushu')
+  const kitaSuggested = !!advice?.kita
   const claims = view.phase === 'claim' ? view.legal : []
 
   return (
     <section className="seat-area seat-bottom" aria-label="你的手牌">
       <SeatBadge sv={me} seat={HUMAN} view={view} />
-      <Melds sv={me} seat={HUMAN} size="sm" />
+      <Melds sv={me} seat={HUMAN} size="sm" players={n} />
       <div className="hand-wrap">
         {advice && selected !== null && <HintPanel advice={advice} kind={kindOf(selected)} />}
         {claims.length > 0 && (
           <div className="claim-choices" role="group" aria-label="可以鳴牌或榮和">
-            <span className="claim-title">{seatName(view.pendingFrom!)}打出 {tileName(view.pendingTile!)}：</span>
+            <span className="claim-title">{seatName(view.pendingFrom!, n)}打出 {tileName(view.pendingTile!)}：</span>
             {claims.map((a, i) => (
               <button
                 key={i}
@@ -290,7 +294,7 @@ function PlayerArea({ view, act, hintOn, claimOn }: { view: RView; act: (a: RAct
                 className={`${a.type === 'ron' ? 'action win' : a.type === 'pass' ? 'action subtle' : 'action'}${suggested === JSON.stringify(a) ? ' suggested' : ''}`}
                 onClick={() => act(a)}
               >
-                {view.pendingKind !== 'discard' && a.type === 'ron' ? '搶槓' : callLabel(a, view.pendingTile)}
+                {view.pendingKind === 'kita' && a.type === 'ron' ? '搶北（榮和）' : view.pendingKind !== 'discard' && a.type === 'ron' ? '搶槓' : callLabel(a, view.pendingTile)}
               </button>
             ))}
             {claimAdvice && <RiichiClaimHint advice={claimAdvice} />}
@@ -310,8 +314,9 @@ function PlayerArea({ view, act, hintOn, claimOn }: { view: RView; act: (a: RAct
         )}
         {myTurn &&
           special.map((a, i) => (
-            <button key={i} type="button" className={a.type === 'tsumo' ? 'action win' : 'action'} onClick={() => act(a)}>
+            <button key={i} type="button" className={`${a.type === 'tsumo' ? 'action win' : 'action'}${a.type === 'kita' && kitaSuggested ? ' suggested' : ''}`} onClick={() => act(a)}>
               {a.type === 'tsumo' && '自摸'}
+              {a.type === 'kita' && '拔北'}
               {a.type === 'ankan' && `暗槓 ${tileName(a.kind)}`}
               {a.type === 'kakan' && `加槓 ${tileName(a.kind)}`}
               {a.type === 'kyuushu' && '九種九牌（流局）'}
@@ -329,12 +334,12 @@ function PlayerArea({ view, act, hintOn, claimOn }: { view: RView; act: (a: RAct
         )}
         {myTurn && selected === null && me.riichi === 0 && (
           <span className="action-hint">
-            {riichiMode ? '選一張打出後聽牌的牌宣告立直' : advice ? `建議打 ${tileName(advice.options.find((o) => o.kind === advice.recommended)!.tile)}：${advice.reason}（點牌看分析）` : '輪到你：點一張牌選取，再點一次打出'}
+            {riichiMode ? '選一張打出後聽牌的牌宣告立直' : advice?.kita ? `建議${advice.reason}` : advice ? `建議打 ${tileName(advice.options.find((o) => o.kind === advice.recommended)!.tile)}：${advice.reason}（點牌看分析）` : '輪到你：點一張牌選取，再點一次打出'}
           </span>
         )}
         {myTurn && me.riichi > 0 && <span className="action-hint">立直中：自動摸切</span>}
         {!myTurn && claims.length === 0 && view.phase !== 'ended' && (
-          <span className="action-hint">{view.phase === 'claim' ? '等其他家決定要不要鳴牌…' : `等${seatName(view.turn)}…`}</span>
+          <span className="action-hint">{view.phase === 'claim' ? '等其他家決定要不要鳴牌…' : `等${seatName(view.turn, n)}…`}</span>
         )}
       </div>
     </section>
@@ -357,6 +362,7 @@ function ResultDialog({
   onReplay: () => void
 }) {
   const r = round.result!
+  const n = round.players.length
   const dealer = round.config.dealer
   return (
     <div className="dialog-backdrop">
@@ -369,8 +375,8 @@ function ResultDialog({
             return (
               <section key={i} className="riichi-win">
                 <h2 id={i === 0 ? 'riichi-result-title' : undefined}>
-                  {seatName(w.winner)}
-                  {w.loser === null ? '自摸' : `榮和（${seatName(w.loser)}放銃）`}
+                  {seatName(w.winner, n)}
+                  {w.loser === null ? '自摸' : `榮和（${seatName(w.loser, n)}放銃）`}
                 </h2>
                 <div className="result-hand">
                   {sortHand(hand.filter((_, k) => k !== hand.lastIndexOf(w.tile))).map((t, k) => (
@@ -380,8 +386,9 @@ function ResultDialog({
                     <RTile t={w.tile} size="sm" highlight />
                   </span>
                   {p.melds.map((m, k) => (
-                    <MeldView key={k} m={m} owner={w.winner} size="sm" />
+                    <MeldView key={k} m={m} owner={w.winner} size="sm" players={n} />
                   ))}
+                  <KitaView tiles={p.kita} size="sm" />
                 </div>
                 <table className="tai-table">
                   <tbody>
@@ -401,6 +408,12 @@ function ResultDialog({
                       <tr>
                         <td>赤寶牌</td>
                         <td>{res.aka} 翻</td>
+                      </tr>
+                    )}
+                    {res.kita > 0 && (
+                      <tr>
+                        <td>北寶（拔北）</td>
+                        <td>{res.kita} 翻</td>
                       </tr>
                     )}
                     {res.ura > 0 && (
@@ -426,8 +439,8 @@ function ResultDialog({
             <h2 id="riichi-result-title">{DRAW_NAMES[r.reason]}</h2>
             {r.reason === 'exhaustive' && (
               <p>
-                聽牌：{r.tenpai.map((t, s) => (t ? seatName(s) : null)).filter(Boolean).join('、') || '沒有人'}
-                {r.nagashi.length > 0 && `；流局滿貫：${r.nagashi.map(seatName).join('、')}`}
+                聽牌：{r.tenpai.map((t, s) => (t ? seatName(s, n) : null)).filter(Boolean).join('、') || '沒有人'}
+                {r.nagashi.length > 0 && `；流局滿貫：${r.nagashi.map((x) => seatName(x, n)).join('、')}`}
               </p>
             )}
           </section>
@@ -441,10 +454,10 @@ function ResultDialog({
           </p>
         )}
         <ul className="payments">
-          {[0, 1, 2, 3].map((s) => (
+          {round.players.map((_p, s) => (
             <li key={s} className={s === HUMAN ? 'me' : undefined}>
               <span>
-                {seatName(s)}
+                {seatName(s, n)}
                 {s === dealer && '（莊）'}
               </span>
               <strong className={r.deltas[s] < 0 ? 'neg' : r.deltas[s] > 0 ? 'pos' : ''}>{signedPts(r.deltas[s])}</strong>
@@ -474,6 +487,7 @@ function ResultDialog({
 function FinalScreen({ match, onRestart, onExit }: { match: RMatchState; onRestart: () => void; onExit: () => void }) {
   const order = ranking(match.scores, match.firstDealer)
   const pts = finalPoints(match)
+  const n = match.rules.players
   return (
     <main className="setup">
       <header className="setup-header">
@@ -493,7 +507,7 @@ function FinalScreen({ match, onRestart, onExit }: { match: RMatchState; onResta
           {order.map((s, i) => (
             <tr key={s} className={s === HUMAN ? 'me' : undefined}>
               <td>{i + 1}</td>
-              <td>{seatName(s)}</td>
+              <td>{seatName(s, n)}</td>
               <td>{match.scores[s]}</td>
               <td>{pts[s] > 0 ? `+${pts[s]}` : pts[s]}</td>
             </tr>
@@ -543,8 +557,8 @@ export function RiichiTableScreen({ level, rules, onExit }: { level: RiichiBotLe
         dealer,
         counts: review.counts,
         record,
-      })
-      recordRiichiReview(handId, review, dealer)
+      }, riichiModeOf(ended.rules.players))
+      recordRiichiReview(handId, review, dealer, riichiModeOf(ended.rules.players))
     } catch (e) {
       console.error('日麻復盤失敗', e)
     }
@@ -553,6 +567,7 @@ export function RiichiTableScreen({ level, rules, onExit }: { level: RiichiBotLe
   if (match.finished || !round || !view) return <FinalScreen match={match} onRestart={restart} onExit={onExit} />
 
   const length = match.rules.length === 'tonpuu' ? '東風戰' : '半莊戰'
+  const n = match.rules.players
   return (
     <div className="table-page riichi-page">
       <header className="table-header banner">
@@ -560,7 +575,7 @@ export function RiichiTableScreen({ level, rules, onExit }: { level: RiichiBotLe
           <button type="button" className="link-button" onClick={() => (round.phase === 'ended' ? onExit() : setConfirmExit(true))}>
             ← 離開
           </button>
-          <span className="table-meta">日本麻將・{length}</span>
+          <span className="table-meta">{n === 3 ? '三人麻將' : '日本麻將'}・{length}</span>
         </div>
         <span className="table-title round-banner">
           <span className="round-banner-text">{handTitle(match.roundWind, match.handIndex, match.honba)}</span>
@@ -573,8 +588,8 @@ export function RiichiTableScreen({ level, rules, onExit }: { level: RiichiBotLe
       </header>
       <div className="table-layout">
         <div className="table">
-          {[2, 3, 1].map((r) => {
-            const seat = (HUMAN + r) % 4
+          {(n === 3 ? [2, 1] : [2, 3, 1]).map((r) => {
+            const seat = (HUMAN + r) % n
             return <OpponentArea key={seat} seat={seat} view={view} revealed={reviewing ? round.players[seat].hand : undefined} />
           })}
           <Center view={view} match={match} />

@@ -236,17 +236,23 @@ function ActionStepView({
   const isDraw = step.event.type === 'draw'
   const solved = feedback?.ok === true
 
-  const riichi = variant === 'riichi'
+  // 三麻和日麻一樣（13 張、立直、榮和），另外可以拔北、不能吃
+  const sanma = variant === 'sanma'
+  const riichi = variant === 'riichi' || sanma
   const [riichiMode, setRiichiMode] = useState(false)
   const label = (a: TutorialAction) => (riichi ? (RIICHI_ACTION_NAMES[a] ?? ACTION_NAMES[a]) : ACTION_NAMES[a])
   const buttons: TutorialAction[] =
     step.event.type === 'draw'
-      ? riichi
-        ? ['tsumo', 'riichi', 'ankan']
-        : ['tsumo', 'ankan', 'kakan', 'flower']
+      ? sanma
+        ? ['tsumo', 'riichi', 'kita', 'ankan']
+        : riichi
+          ? ['tsumo', 'riichi', 'ankan']
+          : ['tsumo', 'ankan', 'kakan', 'flower']
       : step.event.type === 'kakan'
         ? ['ron', 'pass']
-        : ['ron', 'pung', 'kong', 'chow', 'pass']
+        : sanma
+          ? ['ron', 'pung', 'kong', 'pass']
+          : ['ron', 'pung', 'kong', 'chow', 'pass']
 
   const answer = (action: TutorialAction, tile?: TileId) => {
     if (solved) return

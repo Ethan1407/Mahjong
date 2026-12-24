@@ -7,7 +7,7 @@ import { HandAnalysisScreen } from './ui/HandAnalysisScreen'
 import { TipLayer } from './ui/TipLayer'
 import { TutorialScreen } from './ui/TutorialScreen'
 import { RiichiTableScreen } from './ui/riichi/RiichiTableScreen'
-import { riichiRulesFrom } from './ui/SetupScreen'
+import { riichiRulesFrom, sanmaRulesFrom } from './ui/SetupScreen'
 
 export function App() {
   const [settings, setSettings] = useState<GameSettings | null>(null)
@@ -23,6 +23,7 @@ export function App() {
   else if (!settings) screen = <SetupScreen onStart={setSettings} onProfile={() => setPage('profile')} onShop={() => setPage('shop')} onHand={() => setPage('hand')} />
   else if (settings.difficulty === 'tutorial') screen = <TutorialScreen variant={settings.variant} onExit={exit} />
   else if (settings.variant === 'riichi') screen = <RiichiTableScreen level={settings.difficulty} rules={riichiRulesFrom(settings.riichi)} onExit={exit} />
+  else if (settings.variant === 'sanma') screen = <RiichiTableScreen level={settings.difficulty} rules={sanmaRulesFrom(settings.sanma)} onExit={exit} />
   else screen = <TableScreen difficulty={settings.difficulty} stake={settings.stake} custom={settings.custom} tai={settings.tai} onExit={exit} />
   return (
     <>

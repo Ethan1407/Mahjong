@@ -1,5 +1,5 @@
 /**
- * 日麻的吃碰建議：別人打出一張牌，你可以吃、碰、槓時，比較每一種選擇和「不喊」。
+ * 日麻的吃碰建議：別人打出一張牌，你可以吃、碰、槓時，比較每一種選擇和「不喊」。三麻不能吃，只有碰、槓。
  *
  * 每種選擇列出：喊了之後幾向聽、有效進張、要再打哪張、還有哪些役可以做、會不會失去門前（不能立直）。
  * 建議用困難機器人的判斷（bots.ts 的 chooseClaim）；能榮和時一律建議榮和。
@@ -68,7 +68,7 @@ export function riichiClaimAdvice(v: RView): RiichiClaimAdvice | null {
     const label = riichiClaimLabel(a, tile)
     if (a.type === 'ron') return { action: a, label, shanten: -1, effectiveCount: 0, thenDiscard: null, yaku: [], losesMenzen: false }
     if (a.type === 'pass') {
-      const eff = riichiEffective(counts, me.melds.length)
+      const eff = riichiEffective(counts, me.melds.length, v.avail)
       return {
         action: a,
         label,
@@ -86,7 +86,7 @@ export function riichiClaimAdvice(v: RView): RiichiClaimAdvice | null {
     const newMeld = [...used.map(kindOf), kindOf(tile)]
     const yaku = callYakuPaths(v, rest, [...meldKinds, newMeld])
     if (a.type === 'minkan') {
-      const eff = riichiEffective(kindCounts(rest), me.melds.length + 1)
+      const eff = riichiEffective(kindCounts(rest), me.melds.length + 1, v.avail)
       return {
         action: a,
         label,
@@ -104,7 +104,7 @@ export function riichiClaimAdvice(v: RView): RiichiClaimAdvice | null {
       if (kindOf(tile) === x - 1 && y % 9 !== 8) banned.add(y + 1)
       if (kindOf(tile) === y + 1 && x % 9 !== 0) banned.add(x - 1)
     }
-    const best = riichiDiscards(kindCounts(rest), me.melds.length + 1, visible).filter((o) => !banned.has(o.kind))[0]
+    const best = riichiDiscards(kindCounts(rest), me.melds.length + 1, visible, v.avail).filter((o) => !banned.has(o.kind))[0]
     return {
       action: a,
       label,

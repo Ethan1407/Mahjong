@@ -20,6 +20,7 @@ export type TutorialAction =
   | 'flower' // 補花
   | 'pass' // 不要（過）
   | 'riichi' // 日麻：打出指定的牌宣告立直
+  | 'kita' // 三麻：拔北
 
 export const ACTION_NAMES: Record<TutorialAction, string> = {
   discard: '打牌',
@@ -33,6 +34,7 @@ export const ACTION_NAMES: Record<TutorialAction, string> = {
   flower: '補花',
   pass: '過',
   riichi: '立直',
+  kita: '拔北',
 }
 
 /** 日麻的動作名稱（和台麻說法不同的部分）。 */

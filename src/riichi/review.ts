@@ -4,16 +4,17 @@
  *
  * 分級：
  *   大失誤：能和沒和、向聽數倒退、有安全牌卻打很危險的牌、喊了以後沒有役
- *   中失誤：有效進張少很多（4 張以上）、聽振聽的牌（有不振聽的聽法）、聽牌沒役又不立直、喊了沒變快
+ *   中失誤：有效進張少很多（4 張以上）、聽振聽的牌（有不振聽的聽法）、聽牌沒役又不立直、喊了沒變快、
+ *           三麻能拔北卻把北打掉
  *   小失誤：有效進張少一點、有人威脅時還喊、錯過好的鳴牌
  * 打的牌和建議一樣就不算失誤；有人威脅時改打比較安全的牌（防守）不算牌效失誤。
  */
-import { threatSeats } from './bots'
+import { shouldKita, threatSeats } from './bots'
 import { riichiAdvice, type RiichiAdvice, type RiichiDiscardAdvice } from './advice'
 import { riichiClaimAdvice, type RiichiClaimAdvice } from './claimAdvice'
 import { replayRiichiRound, type RRoundRecord } from './record'
 import { riichiLegalActions, type RAction, type RRoundState } from './round'
-import { kindOf, tileName } from './tiles'
+import { kindOf, NORTH, tileName } from './tiles'
 import { getRiichiView } from './view'
 
 export type RSeverity = 'none' | 'minor' | 'medium' | 'major'
@@ -31,6 +32,7 @@ export type RIssueCode =
   | 'no-yaku-call'
   | 'bad-call'
   | 'missed-call'
+  | 'missed-kita'
 
 export const R_ISSUE_NAMES: Record<RIssueCode, string> = {
   'missed-win': '錯過和牌',
@@ -42,6 +44,7 @@ export const R_ISSUE_NAMES: Record<RIssueCode, string> = {
   'no-yaku-call': '喊了沒有役',
   'bad-call': '不划算的鳴牌',
   'missed-call': '錯過好的鳴牌',
+  'missed-kita': '北沒有拔',
 }
 
 export const R_ISSUE_HINTS: Record<RIssueCode, string> = {
@@ -54,6 +57,7 @@ export const R_ISSUE_HINTS: Record<RIssueCode, string> = {
   'no-yaku-call': '喊之前先確定之後有役（役牌、斷么九、染手、對對和）。',
   'bad-call': '鳴牌要能變快，而且有人立直時少鳴，保留安全牌。',
   'missed-call': '碰役牌、或喊了能直接聽牌時可以考慮喊。',
+  'missed-kita': '三麻摸到北先拔：北寶多 1 翻，還能從嶺上補一張，打掉就浪費了。',
 }
 
 export interface RIssue {
@@ -183,6 +187,9 @@ export function reviewRiichiRound(record: RRoundRecord, seat: number): RRoundRev
     const issues: RIssue[] = []
     if (legal.some((a) => a.type === 'tsumo') && action.type !== 'tsumo') {
       issues.push({ code: 'missed-win', severity: 'major', text: '可以自摸，卻沒有和' })
+    }
+    if (action.type === 'discard' && kindOf(action.tile) === NORTH && legal.some((a) => a.type === 'kita') && shouldKita(view)) {
+      issues.push({ code: 'missed-kita', severity: 'medium', text: '把北打掉了；三麻的北可以拔出來當北寶（多 1 翻），還能補一張牌' })
     }
     let advice: RiichiAdvice | undefined
     let defensive = false

@@ -1,6 +1,7 @@
 /**
  * 日麻的牌譜與失誤統計：和台麻分開存在這台裝置的瀏覽器（localStorage）。
  * 每打完一局：存牌譜（最近 RIICHI_REPLAY_LIMIT 局），並把復盤結果累計到失誤統計。
+ * 四麻（mode = 'riichi'）和三麻（mode = 'sanma'）各存各的。
  */
 import type { RIssueCode, RRoundReview, RSeverity } from './riichi/review'
 import type { RRoundRecord } from './riichi/record'
@@ -43,8 +44,13 @@ export interface RiichiMistakeStats {
   seen: string[]
 }
 
-const REPLAYS = 'mahjong.riichi.replays'
-const STATS = 'mahjong.riichi.mistakes'
+export type RiichiMode = 'riichi' | 'sanma'
+
+const REPLAYS: Record<RiichiMode, string> = { riichi: 'mahjong.riichi.replays', sanma: 'mahjong.sanma.replays' }
+const STATS: Record<RiichiMode, string> = { riichi: 'mahjong.riichi.mistakes', sanma: 'mahjong.sanma.mistakes' }
+
+/** 人數 → 存在哪一份。 */
+export const riichiModeOf = (players: number): RiichiMode => (players === 3 ? 'sanma' : 'riichi')
 
 const emptySeverity = (): Record<RSeverity, number> => ({ none: 0, minor: 0, medium: 0, major: 0 })
 
@@ -67,19 +73,19 @@ function write(key: string, value: unknown) {
   }
 }
 
-export function loadRiichiReplays(): SavedRiichiReplay[] {
-  const list = read<unknown>(REPLAYS, [])
+export function loadRiichiReplays(mode: RiichiMode = 'riichi'): SavedRiichiReplay[] {
+  const list = read<unknown>(REPLAYS[mode], [])
   return Array.isArray(list) ? (list as SavedRiichiReplay[]).filter((r) => r?.record?.variant === 'riichi' && Array.isArray(r.record.steps)) : []
 }
 
-export function saveRiichiReplay(r: SavedRiichiReplay): SavedRiichiReplay[] {
-  const list = [r, ...loadRiichiReplays().filter((x) => x.id !== r.id)].slice(0, RIICHI_REPLAY_LIMIT)
-  write(REPLAYS, list)
+export function saveRiichiReplay(r: SavedRiichiReplay, mode: RiichiMode = 'riichi'): SavedRiichiReplay[] {
+  const list = [r, ...loadRiichiReplays(mode).filter((x) => x.id !== r.id)].slice(0, RIICHI_REPLAY_LIMIT)
+  write(REPLAYS[mode], list)
   return list
 }
 
-export function loadRiichiStats(): RiichiMistakeStats {
-  const s = read<Partial<RiichiMistakeStats>>(STATS, {})
+export function loadRiichiStats(mode: RiichiMode = 'riichi'): RiichiMistakeStats {
+  const s = read<Partial<RiichiMistakeStats>>(STATS[mode], {})
   const e = emptyRiichiStats()
   return {
     hands: Number(s.hands) || 0,
@@ -111,16 +117,16 @@ export function addRiichiReview(stats: RiichiMistakeStats, id: string, review: R
   }
 }
 
-export function recordRiichiReview(id: string, review: RRoundReview, dealer: boolean): RiichiMistakeStats {
-  const next = addRiichiReview(loadRiichiStats(), id, review, dealer)
-  write(STATS, next)
+export function recordRiichiReview(id: string, review: RRoundReview, dealer: boolean, mode: RiichiMode = 'riichi'): RiichiMistakeStats {
+  const next = addRiichiReview(loadRiichiStats(mode), id, review, dealer)
+  write(STATS[mode], next)
   return next
 }
 
+/** 清掉四麻和三麻的日麻資料。 */
 export function clearRiichiData() {
   try {
-    localStorage.removeItem(REPLAYS)
-    localStorage.removeItem(STATS)
+    for (const key of [...Object.values(REPLAYS), ...Object.values(STATS)]) localStorage.removeItem(key)
   } catch {
     // 忽略
   }

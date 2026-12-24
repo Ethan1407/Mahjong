@@ -6,12 +6,15 @@
  *
  * 牌山：136 張洗好後，每家發 13 張，最後 14 張是王牌（4 張嶺上牌 + 5 組寶牌／裏寶牌指示牌）。
  * 槓了以後從嶺上補一張，牌山最後一張移進王牌，所以能摸的牌少一張。
+ *
+ * 三人麻將（rules.players = 3）：108 張（沒有 2–8 萬）、不能吃、沒有四風連打和四家立直；
+ * 拔北（rules.kita）：把北拿出來放旁邊當北寶，和槓一樣從嶺上補一張，別人可以搶北榮和（不算搶槓）。
  */
 import { createRng, shuffle, type Tile } from '../engine'
 import { isAgariShape, riichiWaits, YAOCHU } from './hand'
 import { DEFAULT_RIICHI_RULES, type RiichiRules } from './rules'
 import { agariPayments, isOpenMeld, scoreAgari, type AgariContext, type AgariResult, type RMeld } from './score'
-import { isRed, kindCounts, kindOf, riichiTileSet, sortHand, isYaochu } from './tiles'
+import { availableKinds, isRed, kindCounts, kindOf, NORTH, riichiTileSet, sortHand, isYaochu } from './tiles'
 
 export type Seat = number
 
@@ -21,6 +24,8 @@ export type RAction =
   | { type: 'tsumo'; seat: Seat }
   | { type: 'ankan'; seat: Seat; kind: Tile }
   | { type: 'kakan'; seat: Seat; kind: Tile }
+  /** 拔北（三麻）。 */
+  | { type: 'kita'; seat: Seat }
   /** 九種九牌（途中流局）。 */
   | { type: 'kyuushu'; seat: Seat }
   | { type: 'ron'; seat: Seat }
@@ -58,6 +63,8 @@ export interface RPlayer {
   kuikae: Tile[]
   /** 打牌次數。 */
   discards: number
+  /** 拔出來的北（三麻）。 */
+  kita: Tile[]
 }
 
 export type RPhase = 'discard' | 'claim' | 'ended'
@@ -65,8 +72,8 @@ export type RPhase = 'discard' | 'claim' | 'ended'
 export interface RPending {
   tile: Tile
   from: Seat
-  /** discard：等大家回應打出的牌；kakan／ankan：等大家決定要不要搶槓。 */
-  kind: 'discard' | 'kakan' | 'ankan'
+  /** discard：等大家回應打出的牌；kakan／ankan：等大家決定要不要搶槓；kita：要不要搶北。 */
+  kind: 'discard' | 'kakan' | 'ankan' | 'kita'
   options: RAction[][]
   responses: (RAction | null)[]
 }
@@ -116,7 +123,7 @@ export interface RRoundConfig {
   kyoutaku: number
   scores: number[]
   rules?: Partial<RiichiRules>
-  /** 測試用：指定牌山順序（發牌從頭開始，最後 14 張是王牌）。 */
+  /** 測試用：指定牌山順序（發牌從頭開始，最後 14 張是王牌）。四麻 136 張、三麻 108 張。 */
   wallTiles?: Tile[]
 }
 
@@ -126,6 +133,7 @@ export type RGameEvent =
   | { type: 'call'; seat: Seat; meld: RMeld }
   | { type: 'dora'; indicator: Tile }
   | { type: 'riichi'; seat: Seat }
+  | { type: 'kita'; seat: Seat; tile: Tile }
   | { type: 'end' }
 
 export interface RRoundState {
@@ -160,8 +168,12 @@ export interface RRoundState {
   steps: RAction[]
 }
 
-export const nextSeat = (s: Seat) => (s + 1) % 4
-export const seatWind = (s: RRoundState, seat: Seat) => (seat - s.config.dealer + 4) % 4
+/** 人數。 */
+export const playerCount = (s: RRoundState) => s.rules.players
+export const nextSeat = (s: Seat, players = 4) => (s + 1) % players
+export const seatWind = (s: RRoundState, seat: Seat) => (seat - s.config.dealer + s.rules.players) % s.rules.players
+/** 0 … n−1。 */
+const seatsOf = (s: RRoundState) => [...Array(s.rules.players).keys()]
 
 const removeTile = (hand: Tile[], t: Tile) => {
   const i = hand.indexOf(t)
@@ -182,7 +194,7 @@ export function cloneRiichiRound(s: RRoundState): RRoundState {
     ...s,
     live: [...s.live],
     rinshan: [...s.rinshan],
-    players: s.players.map((p) => ({ ...p, hand: [...p.hand], melds: p.melds.map((m) => ({ ...m, tiles: [...m.tiles] })), river: p.river.map((r) => ({ ...r })), kuikae: [...p.kuikae] })),
+    players: s.players.map((p) => ({ ...p, hand: [...p.hand], melds: p.melds.map((m) => ({ ...m, tiles: [...m.tiles] })), river: p.river.map((r) => ({ ...r })), kuikae: [...p.kuikae], kita: [...p.kita] })),
     scores: [...s.scores],
     kans: [...s.kans],
     pending: s.pending ? { ...s.pending, options: s.pending.options.map((o) => [...o]), responses: [...s.pending.responses] } : null,
@@ -193,10 +205,13 @@ export function cloneRiichiRound(s: RRoundState): RRoundState {
 
 export function startRiichiRound(config: RRoundConfig): RRoundState {
   const rules = { ...DEFAULT_RIICHI_RULES, ...config.rules }
-  const tiles = config.wallTiles ? [...config.wallTiles] : shuffle(riichiTileSet(rules.akaDora), createRng(config.seed))
-  if (tiles.length !== 136) throw new Error('牌山要 136 張')
+  const n = rules.players
+  const tiles = config.wallTiles ? [...config.wallTiles] : shuffle(riichiTileSet(rules.akaDora, n), createRng(config.seed))
+  const size = n === 3 ? 108 : 136
+  if (tiles.length !== size) throw new Error(`牌山要 ${size} 張`)
+  if (config.scores.length !== n) throw new Error(`點數要有 ${n} 家`)
   const dead = tiles.splice(tiles.length - 14, 14)
-  const players: RPlayer[] = [0, 1, 2, 3].map(() => ({
+  const players: RPlayer[] = [...Array(n).keys()].map(() => ({
     hand: [],
     melds: [],
     river: [],
@@ -207,8 +222,9 @@ export function startRiichiRound(config: RRoundConfig): RRoundState {
     riichiFuriten: false,
     kuikae: [],
     discards: 0,
+    kita: [],
   }))
-  for (let i = 0; i < 13; i++) for (let k = 0; k < 4; k++) players[(config.dealer + k) % 4].hand.push(tiles.shift()!)
+  for (let i = 0; i < 13; i++) for (let k = 0; k < n; k++) players[(config.dealer + k) % n].hand.push(tiles.shift()!)
   for (const p of players) p.hand = sortHand(p.hand)
   const s: RRoundState = {
     config,
@@ -229,7 +245,7 @@ export function startRiichiRound(config: RRoundConfig): RRoundState {
     rinshanDraw: false,
     uninterrupted: true,
     riichiPending: null,
-    kans: [0, 0, 0, 0],
+    kans: new Array(n).fill(0),
     pending: null,
     result: null,
     log: [{ type: 'dora', indicator: dead[4] }],
@@ -241,7 +257,8 @@ export function startRiichiRound(config: RRoundConfig): RRoundState {
 
 function drawFor(s: RRoundState, seat: Seat, rinshan: boolean) {
   const tile = rinshan ? s.rinshan.shift()! : s.live.shift()!
-  if (rinshan) s.live.pop()
+  // 補了嶺上牌後，牌山最後一張移進王牌（補到嶺上牌的最後面）
+  if (rinshan) s.rinshan.push(s.live.pop()!)
   const p = s.players[seat]
   p.hand = sortHand([...p.hand, tile])
   s.turn = seat
@@ -261,7 +278,7 @@ const riverKinds = (p: RPlayer) => new Set(p.river.map((r) => kindOf(r.tile)))
 const isMenzen = (p: RPlayer) => !p.melds.some(isOpenMeld)
 
 /** 暗手 3n+1 張時的聽牌（牌種）。 */
-export const playerWaits = (p: RPlayer) => riichiWaits(kindCounts(p.hand), p.melds.length)
+export const playerWaits = (p: RPlayer, players = 4) => riichiWaits(kindCounts(p.hand), p.melds.length, availableKinds(players))
 
 export function isFuriten(p: RPlayer): boolean {
   if (p.tempFuriten || p.riichiFuriten) return true
@@ -288,6 +305,8 @@ function agariContext(s: RRoundState, seat: Seat, winTile: Tile, tsumo: boolean,
     chiihou: firstDraw && seat !== s.config.dealer,
     doraIndicators: doraIndicators(s),
     uraIndicators: s.ura.slice(0, s.doraCount),
+    players: s.rules.players,
+    kita: p.kita,
     ...extra,
   }
 }
@@ -298,7 +317,8 @@ function ronResult(s: RRoundState, seat: Seat, tile: Tile, kind: RPending['kind'
   const counts = kindCounts([...p.hand, tile])
   if (!isAgariShape(counts, p.melds.length)) return null
   if (isFuriten(p)) return null
-  const r = scoreAgari(agariContext(s, seat, tile, false, { chankan: kind !== 'discard' }), s.rules)
+  // 搶北不算搶槓
+  const r = scoreAgari(agariContext(s, seat, tile, false, { chankan: kind === 'kakan' || kind === 'ankan' }), s.rules)
   // 搶暗槓只有國士無雙可以
   if (r && kind === 'ankan' && !r.yaku.some((y) => y.name.startsWith('國士無雙'))) return null
   return r
@@ -315,12 +335,13 @@ function tsumoResult(s: RRoundState, seat: Seat): AgariResult | null {
 /** 打牌時可以宣告立直的牌（打掉以後聽牌）。 */
 function riichiDiscards(s: RRoundState, seat: Seat): Tile[] {
   const p = s.players[seat]
-  if (p.riichi > 0 || !isMenzen(p) || s.scores[seat] < 1000 || s.live.length < 4) return []
+  // 要留至少一巡可以摸的牌（四麻 4 張、三麻 3 張）
+  if (p.riichi > 0 || !isMenzen(p) || s.scores[seat] < 1000 || s.live.length < s.rules.players) return []
   const out: Tile[] = []
   for (const t of new Set(p.hand)) {
     const rest = [...p.hand]
     removeTile(rest, t)
-    if (riichiWaits(kindCounts(rest), p.melds.length).length > 0) out.push(t)
+    if (riichiWaits(kindCounts(rest), p.melds.length, availableKinds(s.rules.players)).length > 0) out.push(t)
   }
   return out
 }
@@ -342,6 +363,10 @@ function turnActions(s: RRoundState, seat: Seat): RAction[] {
   if (s.drewThisTurn && tsumoResult(s, seat)) out.push({ type: 'tsumo', seat })
   if (s.drewThisTurn && s.uninterrupted && p.discards === 0 && new Set(p.hand.map(kindOf).filter(isYaochu)).size >= 9 && s.rules.abortiveDraws) {
     out.push({ type: 'kyuushu', seat })
+  }
+  // 拔北：手上有北就可以拔（立直後只能拔剛摸到的北，聽牌不會變）
+  if (canKita(s) && s.drewThisTurn && s.live.length > 0 && (p.riichi === 0 ? p.hand.some((t) => kindOf(t) === NORTH) : kindOf(s.lastDrawn!) === NORTH)) {
+    out.push({ type: 'kita', seat })
   }
   const canKan = s.drewThisTurn && s.live.length > 0 && totalKans(s) < 4
   if (canKan) {
@@ -416,7 +441,8 @@ function claimOptions(s: RRoundState, seat: Seat, tile: Tile, from: Seat, kind: 
     }
   }
   if (counts[k] === 3 && totalKans(s) < 4) out.push({ type: 'minkan', seat })
-  if (seat === nextSeat(from) && k < 27) {
+  // 三麻不能吃
+  if (s.rules.players === 4 && seat === nextSeat(from) && k < 27) {
     const r = k % 9
     const combos: [number, number][] = []
     if (r >= 2) combos.push([k - 2, k - 1])
@@ -452,7 +478,7 @@ export function sameRAction(a: RAction, b: RAction): boolean {
 export function riichiSeatsToAct(s: RRoundState): Seat[] {
   if (s.phase === 'ended') return []
   if (s.phase === 'discard') return [s.turn]
-  return [0, 1, 2, 3].filter((seat) => s.pending!.responses[seat] === null && s.pending!.options[seat].length > 0)
+  return seatsOf(s).filter((seat) => s.pending!.responses[seat] === null && s.pending!.options[seat].length > 0)
 }
 
 // ─────────────────────────── 執行動作 ───────────────────────────
@@ -505,6 +531,16 @@ export function applyRiichiAction(state: RRoundState, action: RAction): RRoundSt
       openRobbing(s, action.seat, tile, 'kakan')
       break
     }
+    case 'kita': {
+      // 立直中拔的是剛摸的那張；不然先拔普通的北
+      const tile = p.riichi > 0 ? s.lastDrawn! : removeKind(p.hand, NORTH)
+      if (p.riichi > 0) removeTile(p.hand, tile)
+      p.kita.push(tile)
+      s.log.push({ type: 'kita', seat: action.seat, tile })
+      // 拔北不是鳴牌：不破門前，也不會讓一發、第一巡消失
+      openRobbing(s, action.seat, tile, 'kita')
+      break
+    }
   }
   return s
 }
@@ -524,15 +560,15 @@ function breakFirstGo(s: RRoundState) {
 }
 
 /** 加槓、暗槓時問大家要不要搶槓；沒人能搶就直接補嶺上牌。 */
-function openRobbing(s: RRoundState, seat: Seat, tile: Tile, kind: 'kakan' | 'ankan') {
-  const options = [0, 1, 2, 3].map((x) => claimOptions(s, x, tile, seat, kind))
+function openRobbing(s: RRoundState, seat: Seat, tile: Tile, kind: 'kakan' | 'ankan' | 'kita') {
+  const options = seatsOf(s).map((x) => claimOptions(s, x, tile, seat, kind))
   if (options.every((o) => o.length === 0)) {
     afterKan(s, seat)
     return
   }
   s.phase = 'claim'
   s.drewThisTurn = false
-  s.pending = { tile, from: seat, kind, options, responses: [null, null, null, null] }
+  s.pending = { tile, from: seat, kind, options, responses: options.map(() => null) }
 }
 
 function afterKan(s: RRoundState, seat: Seat) {
@@ -564,8 +600,8 @@ function discard(s: RRoundState, seat: Seat, tile: Tile, riichi: boolean) {
   s.drewThisTurn = false
   s.lastDrawn = null
   s.rinshanDraw = false
-  const options = [0, 1, 2, 3].map((x) => claimOptions(s, x, tile, seat, 'discard'))
-  s.pending = { tile, from: seat, kind: 'discard', options, responses: [null, null, null, null] }
+  const options = seatsOf(s).map((x) => claimOptions(s, x, tile, seat, 'discard'))
+  s.pending = { tile, from: seat, kind: 'discard', options, responses: options.map(() => null) }
   s.phase = 'claim'
   if (options.every((o) => o.length === 0)) resolveClaims(s)
 }
@@ -585,7 +621,8 @@ function resolveClaims(s: RRoundState) {
   const pend = s.pending!
   const responses = pend.responses
   // 榮和：從放銃者的下家開始依序
-  const order = [1, 2, 3].map((d) => (pend.from + d) % 4)
+  const n = s.rules.players
+  const order = [...Array(n - 1).keys()].map((d) => (pend.from + d + 1) % n)
   let ronners = order.filter((seat) => responses[seat]?.type === 'ron')
   markMissedWins(s, pend.tile, pend.from, ronners)
   if (ronners.length === 3 && s.rules.tripleRonDraw) {
@@ -605,7 +642,7 @@ function resolveClaims(s: RRoundState) {
     s.kyoutaku++
     s.riichiPending = null
     s.log.push({ type: 'riichi', seat })
-    if (s.rules.abortiveDraws && s.players.every((p) => p.riichi > 0)) {
+    if (s.rules.abortiveDraws && n === 4 && s.players.every((p) => p.riichi > 0)) {
       finishDraw(s, 'suucha')
       return
     }
@@ -621,7 +658,7 @@ function resolveClaims(s: RRoundState) {
   }
   s.pending = null
   // 四風連打：第一巡四家都打同一種風牌
-  if (s.rules.abortiveDraws && s.uninterrupted && s.players.every((p) => p.discards === 1)) {
+  if (s.rules.abortiveDraws && n === 4 && s.uninterrupted && s.players.every((p) => p.discards === 1)) {
     const first = s.players.map((p) => kindOf(p.river[0].tile))
     if (first[0] >= 27 && first[0] <= 30 && first.every((k) => k === first[0])) {
       finishDraw(s, 'suufon')
@@ -637,7 +674,7 @@ function resolveClaims(s: RRoundState) {
     finishDraw(s, 'exhaustive')
     return
   }
-  drawFor(s, nextSeat(pend.from), false)
+  drawFor(s, nextSeat(pend.from, n), false)
 }
 
 function claimTile(s: RRoundState, call: RAction, tile: Tile, from: Seat) {
@@ -672,8 +709,12 @@ function claimTile(s: RRoundState, call: RAction, tile: Tile, from: Seat) {
   s.rinshanDraw = false
 }
 
+/** 付款共用的規則參數。 */
+const payRules = (s: RRoundState) => ({ players: s.rules.players, tsumoLoss: s.rules.tsumoLoss, honbaPoints: s.rules.honbaPoints })
+
 function finishAgari(s: RRoundState, wins: Omit<RWin, 'deltas'>[]) {
-  const total = [0, 0, 0, 0]
+  const n = s.rules.players
+  const total = new Array(n).fill(0)
   const out: RWin[] = []
   wins.forEach((w, i) => {
     const deltas = agariPayments({
@@ -684,12 +725,13 @@ function finishAgari(s: RRoundState, wins: Omit<RWin, 'deltas'>[]) {
       honba: s.config.honba,
       // 供託給離放銃者最近的那一家
       kyoutaku: i === 0 ? s.kyoutaku : 0,
+      ...payRules(s),
     })
     deltas.forEach((d, k) => (total[k] += d))
     out.push({ ...w, deltas })
   })
   s.kyoutaku = 0
-  for (let k = 0; k < 4; k++) s.scores[k] += total[k]
+  for (let k = 0; k < n; k++) s.scores[k] += total[k]
   const anyRiichiWin = wins.some((w) => s.players[w.winner].riichi > 0)
   s.result = { type: 'agari', wins: out, deltas: total, uraIndicators: anyRiichiWin ? s.ura.slice(0, s.doraCount) : [] }
   endRound(s)
@@ -699,23 +741,25 @@ function finishAgari(s: RRoundState, wins: Omit<RWin, 'deltas'>[]) {
 const isNagashi = (p: RPlayer) => p.river.length > 0 && p.river.every((r) => !r.claimed && isYaochu(kindOf(r.tile)))
 
 function finishDraw(s: RRoundState, reason: DrawReason) {
-  const deltas = [0, 0, 0, 0]
-  const tenpai = [false, false, false, false]
+  const n = s.rules.players
+  const deltas = new Array(n).fill(0)
+  const tenpai = new Array(n).fill(false)
   const nagashi: Seat[] = []
   if (reason === 'exhaustive') {
     s.players.forEach((p, seat) => (tenpai[seat] = playerWaits(p).length > 0))
     if (s.rules.nagashiMangan) s.players.forEach((p, seat) => isNagashi(p) && nagashi.push(seat))
     if (nagashi.length > 0) {
       for (const seat of nagashi) {
-        const d = agariPayments({ base: 2000, winner: seat, loser: null, dealer: s.config.dealer, honba: 0, kyoutaku: 0 })
+        const d = agariPayments({ base: 2000, winner: seat, loser: null, dealer: s.config.dealer, honba: 0, kyoutaku: 0, ...payRules(s) })
         d.forEach((x, k) => (deltas[k] += x))
       }
     } else {
-      const n = tenpai.filter(Boolean).length
-      if (n > 0 && n < 4) tenpai.forEach((t, k) => (deltas[k] += t ? 3000 / n : -3000 / (4 - n)))
+      const t = tenpai.filter(Boolean).length
+      const pen = s.rules.notenPenalty
+      if (t > 0 && t < n) tenpai.forEach((x, k) => (deltas[k] += x ? pen / t : -pen / (n - t)))
     }
   }
-  for (let k = 0; k < 4; k++) s.scores[k] += deltas[k]
+  for (let k = 0; k < n; k++) s.scores[k] += deltas[k]
   s.result = { type: 'draw', reason, tenpai, nagashi, deltas }
   endRound(s)
 }
@@ -739,15 +783,20 @@ export function dealerKeeps(s: RRoundState): boolean {
 export const wallLeft = (s: RRoundState) => s.live.length
 
 /** 這一手（3n+2 張）打哪些牌會聽牌，以及聽什麼（提示用）。 */
-export function tenpaiDiscards(hand: Tile[], meldCount: number): Map<Tile, Tile[]> {
+export function tenpaiDiscards(hand: Tile[], meldCount: number, avail?: readonly boolean[]): Map<Tile, Tile[]> {
   const out = new Map<Tile, Tile[]>()
   for (const t of new Set(hand)) {
     const rest = [...hand]
     removeTile(rest, t)
-    const w = riichiWaits(kindCounts(rest), meldCount)
+    const w = riichiWaits(kindCounts(rest), meldCount, avail)
     if (w.length > 0) out.set(t, w)
   }
   return out
+}
+
+/** 這一局可以拔北（三麻、規則有開）。 */
+function canKita(s: RRoundState): boolean {
+  return s.rules.players === 3 && s.rules.kita
 }
 
 export { isRed, YAOCHU }

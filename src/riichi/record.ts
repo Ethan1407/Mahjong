@@ -1,7 +1,8 @@
 /**
  * 日麻的牌譜：開局設定 + 每一步的決定。牌山由種子決定，所以能一步一步重播出和實際一樣的局面。
- * 和台麻的牌譜（game/record.ts）分開，用 variant 區分。
+ * 和台麻的牌譜（game/record.ts）分開，用 variant 區分。三麻也是 'riichi'，人數記在 config.rules.players。
  */
+import { playersOf } from './rules'
 import { applyRiichiAction, startRiichiRound, type RAction, type RRoundConfig, type RRoundState } from './round'
 
 export const RIICHI_RECORD_VERSION = 1
@@ -38,18 +39,20 @@ export function decodeRiichiRecord(data: unknown): RRoundRecord {
   if (r.version !== RIICHI_RECORD_VERSION) throw new Error(`不認得的牌譜版本：${r.version}`)
   const c = r.config as Partial<RRoundConfig>
   const int = (x: unknown, lo: number, hi: number) => Number.isInteger(x) && (x as number) >= lo && (x as number) <= hi
+  const rulesOk = c.rules === undefined || (typeof c.rules === 'object' && c.rules !== null && (c.rules.players === undefined || c.rules.players === 3 || c.rules.players === 4))
+  if (!rulesOk) throw new Error('日麻牌譜的開局設定不正確')
+  const n = playersOf(c.rules)
   const ok =
     int(c.seed, 0, 2 ** 32) &&
-    int(c.dealer, 0, 3) &&
+    int(c.dealer, 0, n - 1) &&
     int(c.roundWind, 0, 3) &&
-    int(c.handIndex, 0, 3) &&
+    int(c.handIndex, 0, n - 1) &&
     int(c.honba, 0, 100) &&
     int(c.kyoutaku, 0, 100) &&
     Array.isArray(c.scores) &&
-    c.scores.length === 4 &&
+    c.scores.length === n &&
     c.scores.every((x) => int(x, -1_000_000, 1_000_000)) &&
-    (c.wallTiles === undefined || (Array.isArray(c.wallTiles) && c.wallTiles.length === 136 && c.wallTiles.every((t) => int(t, 0, 36)))) &&
-    (c.rules === undefined || (typeof c.rules === 'object' && c.rules !== null))
+    (c.wallTiles === undefined || (Array.isArray(c.wallTiles) && c.wallTiles.length === (n === 3 ? 108 : 136) && c.wallTiles.every((t) => int(t, 0, 36))))
   if (!ok) throw new Error('日麻牌譜的開局設定不正確')
   return r as RRoundRecord
 }

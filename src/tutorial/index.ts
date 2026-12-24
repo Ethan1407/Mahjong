@@ -5,6 +5,7 @@
 import type { VariantId } from '../variants'
 import { TAIWAN16_LESSONS } from './taiwan16'
 import { RIICHI_LESSONS } from './riichi'
+import { SANMA_LESSONS } from './sanma'
 import type { Lesson } from './types'
 
 export * from './types'
@@ -12,7 +13,7 @@ export * from './types'
 export const TUTORIALS: Record<VariantId, readonly Lesson[]> = {
   taiwan16: TAIWAN16_LESSONS,
   riichi: RIICHI_LESSONS,
-  sanma: [], // 三人麻將教學：之後加入
+  sanma: SANMA_LESSONS,
 }
 
 export const lessonsFor = (variant: VariantId) => TUTORIALS[variant]

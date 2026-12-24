@@ -5,6 +5,7 @@
  *   七對子：門前 7 種不同的對子（同一種 4 張不算兩對）
  *   國士無雙：13 種么九牌各一張，其中一種兩張
  * 所有函式都用牌種計數陣列（長度 34，見 kindCounts）。
+ * avail（見 tiles.ts 的 availableKinds）：三麻沒有 2–8 萬，算聽牌、進張時要跳過；四麻不用給。
  */
 import { TILE_KINDS, isStandardWin, shanten as standardShanten, type Tile } from '../engine'
 
@@ -72,11 +73,11 @@ export function riichiShanten(c: readonly number[], meldCount: number): number {
 }
 
 /** 暗手 3n+1 張時，摸到（或別人打出）哪些牌種就和牌的形狀。手上已經有 4 張的不算。 */
-export function riichiWaits(c: readonly number[], meldCount: number): Tile[] {
+export function riichiWaits(c: readonly number[], meldCount: number, avail?: readonly boolean[]): Tile[] {
   const x = [...c]
   const out: Tile[] = []
   for (let t = 0; t < TILE_KINDS; t++) {
-    if (x[t] >= 4) continue
+    if (x[t] >= 4 || (avail && !avail[t])) continue
     x[t]++
     if (isAgariShape(x, meldCount)) out.push(t)
     x[t]--
@@ -85,12 +86,12 @@ export function riichiWaits(c: readonly number[], meldCount: number): Tile[] {
 }
 
 /** 暗手 3n+1 張時，哪些牌種能讓向聽數下降。 */
-export function riichiEffective(c: readonly number[], meldCount: number): Tile[] {
+export function riichiEffective(c: readonly number[], meldCount: number, avail?: readonly boolean[]): Tile[] {
   const now = riichiShanten(c, meldCount)
   const x = [...c]
   const out: Tile[] = []
   for (let t = 0; t < TILE_KINDS; t++) {
-    if (x[t] >= 4) continue
+    if (x[t] >= 4 || (avail && !avail[t])) continue
     x[t]++
     if (riichiShanten(x, meldCount) < now) out.push(t)
     x[t]--
@@ -108,7 +109,7 @@ export interface RiichiDiscardOption {
 }
 
 /** 暗手 3n+2 張時每種打法的效率，依「向聽數低 → 進張多」排序。visible：看得到的每種牌張數。 */
-export function riichiDiscards(c: readonly number[], meldCount: number, visible?: readonly number[]): RiichiDiscardOption[] {
+export function riichiDiscards(c: readonly number[], meldCount: number, visible?: readonly number[], avail?: readonly boolean[]): RiichiDiscardOption[] {
   const seen = visible ?? c
   const x = [...c]
   const out: RiichiDiscardOption[] = []
@@ -116,7 +117,7 @@ export function riichiDiscards(c: readonly number[], meldCount: number, visible?
     if (x[t] === 0) continue
     x[t]--
     const shanten = riichiShanten(x, meldCount)
-    const effective = riichiEffective(x, meldCount)
+    const effective = riichiEffective(x, meldCount, avail)
     out.push({ kind: t, shanten, effective, effectiveCount: effective.reduce((a, e) => a + Math.max(0, 4 - seen[e]), 0) })
     x[t]++
   }

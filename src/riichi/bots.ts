@@ -4,12 +4,13 @@
  *   簡單：只看牌效，聽牌就立直，只碰役牌，不防守。
  *   普通：會看有沒有役才吃碰；有人立直時，自己還差很多就打安全牌。
  *   困難：防守看向聽數與手牌價值決定押或棄；牌效相同時留寶牌、赤寶牌；吃碰更謹慎。
+ * 三麻：三種難度都會拔北（北寶＋補一張），只有在做國士無雙時留著北。
  */
 import type { Rng } from '../engine'
 import { kokushiShanten, riichiDiscards, riichiShanten, type RiichiDiscardOption } from './hand'
 import type { RBot } from './match'
 import type { RAction } from './round'
-import { doraFromIndicator, isRed, isYaochu, kindCounts, kindOf } from './tiles'
+import { doraFromIndicator, isRed, isYaochu, kindCounts, kindOf, NORTH } from './tiles'
 import { riichiVisibleCounts, type RView } from './view'
 import type { Tile } from '../engine'
 
@@ -21,7 +22,7 @@ const isValueKind = (v: RView, k: Tile) => k >= 31 || k === 27 + v.seats[v.seat]
 
 /** 誰有威脅：立直，或副露 2 組以上（有役牌、或看起來在做染手）。 */
 export function threatSeats(v: RView): number[] {
-  return [0, 1, 2, 3].filter((s) => {
+  return v.seats.map((_st, s) => s).filter((s) => {
     if (s === v.seat) return false
     const st = v.seats[s]
     if (st.riichi > 0) return true
@@ -58,7 +59,8 @@ function afterRiichi(v: RView, target: number, seat: number, index: number): boo
   const ri = v.seats[target].riichiIndex
   if (ri < 0) return false
   // 打牌輪流進行：seat 在 target 之後的位置打出的第 index 張，大約對應 target 的第 index（或 index−1）張
-  const offset = (seat - target + 4) % 4
+  const n = v.seats.length
+  const offset = (seat - target + n) % n
   return offset > 0 ? index >= ri : index > ri
 }
 
@@ -110,7 +112,7 @@ function physicalFor(v: RView, k: Tile): Tile {
 }
 
 function doraValue(v: RView, k: Tile): number {
-  return v.doraIndicators.filter((i) => doraFromIndicator(i) === k).length
+  return v.doraIndicators.filter((i) => doraFromIndicator(i, v.rules.players) === k).length
 }
 
 function chooseDiscard(v: RView, level: RiichiBotLevel, rng: Rng): RAction {
@@ -119,7 +121,7 @@ function chooseDiscard(v: RView, level: RiichiBotLevel, rng: Rng): RAction {
   if (me.riichi > 0) return discards[0]
   const legalKinds = new Set(discards.map((a) => kindOf(a.tile)))
   const visible = riichiVisibleCounts(v)
-  const options = riichiDiscards(kindCounts(v.hand), me.melds.length, visible).filter((o) => legalKinds.has(o.kind))
+  const options = riichiDiscards(kindCounts(v.hand), me.melds.length, visible, v.avail).filter((o) => legalKinds.has(o.kind))
   const best = options[0]
   const threats = threatSeats(v)
   let pick: RiichiDiscardOption = best
@@ -159,7 +161,7 @@ function keepScore(v: RView, k: Tile): number {
 /** 粗估手牌有幾翻（寶牌 + 赤寶牌 + 役牌刻子）。 */
 function handValueGuess(v: RView): number {
   const kinds = [...v.hand, ...v.seats[v.seat].melds.flatMap((m) => m.tiles)]
-  let han = kinds.filter(isRed).length
+  let han = kinds.filter(isRed).length + v.seats[v.seat].kita.length
   for (const t of kinds) han += doraValue(v, kindOf(t))
   const counts = kindCounts(kinds)
   for (let k = 27; k < 34; k++) if (counts[k] >= 3 && isValueKind(v, k)) han++
@@ -200,7 +202,7 @@ export function chooseClaim(v: RView, level: RiichiBotLevel): RAction {
     for (const t of a.tiles) rest.splice(rest.indexOf(t), 1)
     const meldKinds = [...me.melds.map((m) => m.tiles.map(kindOf)), [...a.tiles.map(kindOf), k]]
     if (!callHasYaku(v, rest, meldKinds)) continue
-    const after = Math.min(...riichiDiscards(kindCounts(rest), me.melds.length + 1).map((o) => o.shanten))
+    const after = Math.min(...riichiDiscards(kindCounts(rest), me.melds.length + 1, undefined, v.avail).map((o) => o.shanten))
     if (after >= now) continue
     if (menzen && now <= 1 && !(a.type === 'pon' && isValueKind(v, k))) continue
     if (!best || after < best.shanten) best = { a, shanten: after }
@@ -219,6 +221,8 @@ export function riichiBot(level: RiichiBotLevel): RBot {
     if (kyuushu && (level === 'easy' || kokushiShanten(kindCounts(v.hand)) > 3)) return kyuushu
     const me = v.seats[v.seat]
     const counts = kindCounts(v.hand)
+    const kita = v.legal.find((a) => a.type === 'kita')
+    if (kita && shouldKita(v)) return kita
     for (const a of v.legal) {
       if (a.type !== 'ankan' && a.type !== 'kakan') continue
       if (me.riichi > 0 && a.type === 'ankan') return a
@@ -231,6 +235,12 @@ export function riichiBot(level: RiichiBotLevel): RBot {
     }
     return chooseDiscard(v, level, rng)
   }
+}
+
+/** 要不要拔北：幾乎都要（多一翻又多摸一張），做國士無雙時留著。 */
+export function shouldKita(v: RView): boolean {
+  const counts = kindCounts(v.hand)
+  return !(v.seats[v.seat].melds.length === 0 && kokushiShanten(counts) <= 3 && counts[NORTH] <= 1)
 }
 
 export const RIICHI_BOT_NAMES: Record<RiichiBotLevel, string> = { easy: '簡單', normal: '普通', hard: '困難' }

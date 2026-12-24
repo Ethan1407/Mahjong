@@ -1,18 +1,20 @@
 /**
  * 個人中心的日麻區塊：失誤統計（最常犯的類型、當莊與否）與最近的日麻牌譜（可以打開復盤）。
+ * 四麻和三麻各一個區塊（mode）。
  */
 import { useState } from 'react'
 import { R_ISSUE_HINTS, R_ISSUE_NAMES } from '../../riichi'
-import { RIICHI_REPLAY_LIMIT, loadRiichiReplays, loadRiichiStats, topRiichiIssues, type SavedRiichiReplay } from '../../riichiStorage'
+import { RIICHI_REPLAY_LIMIT, loadRiichiReplays, loadRiichiStats, topRiichiIssues, type RiichiMode, type SavedRiichiReplay } from '../../riichiStorage'
 import { RiichiReplayScreen } from './RiichiReplayScreen'
 
 const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)}%` : '—')
 const dateText = (t: number) => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 /** 資料清除後，父層換一個 key 讓這個區塊重新讀取。 */
-export function RiichiProfileSection() {
-  const [stats] = useState(loadRiichiStats)
-  const [replays] = useState(loadRiichiReplays)
+export function RiichiProfileSection({ mode = 'riichi' }: { mode?: RiichiMode }) {
+  const [stats] = useState(() => loadRiichiStats(mode))
+  const [replays] = useState(() => loadRiichiReplays(mode))
+  const name = mode === 'sanma' ? '三麻' : '日麻'
   const [open, setOpen] = useState<SavedRiichiReplay | null>(null)
   const mistakes = stats.bySeverity.minor + stats.bySeverity.medium + stats.bySeverity.major
   const top = topRiichiIssues(stats, 20).slice(0, 3)
@@ -26,10 +28,10 @@ export function RiichiProfileSection() {
   const other = role(false)
 
   return (
-    <section aria-labelledby="riichi-profile-title">
-      <h2 id="riichi-profile-title">日本麻將</h2>
+    <section aria-labelledby={`${mode}-profile-title`}>
+      <h2 id={`${mode}-profile-title`}>{mode === 'sanma' ? '三人麻將' : '日本麻將'}</h2>
       {stats.hands === 0 ? (
-        <p className="section-note">還沒有打過日麻。打完一局就會自動復盤，失誤統計和牌譜會出現在這裡。</p>
+        <p className="section-note">還沒有打過{name}。打完一局就會自動復盤，失誤統計和牌譜會出現在這裡。</p>
       ) : (
         <>
           <p className="section-note">
@@ -58,7 +60,7 @@ export function RiichiProfileSection() {
 
       {replays.length > 0 && (
         <>
-          <h3>最近的日麻對局</h3>
+          <h3>最近的{name}對局</h3>
           <p className="section-note">保留最近 {RIICHI_REPLAY_LIMIT} 局的牌譜。</p>
           <ul className="replay-list">
             {replays.map((r) => (

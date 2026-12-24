@@ -19,7 +19,7 @@ import { DecorMenu } from './DecorMenu'
 import { RuleSettings } from './RuleSettings'
 import { Tour, useTour } from './Tour'
 import { diffTai, type TaiTable } from '../engine'
-import { RIICHI_PRESETS } from '../riichi/rules'
+import { RIICHI_PRESETS, SANMA_PRESETS, type RiichiPreset } from '../riichi/rules'
 
 export interface GameSettings {
   variant: VariantId
@@ -31,6 +31,8 @@ export interface GameSettings {
   tai: Partial<TaiTable>
   /** 日麻的規則：預設組合與場數。 */
   riichi: RiichiSettings
+  /** 三麻的規則：預設組合與場數。 */
+  sanma: RiichiSettings
 }
 
 export interface RiichiSettings {
@@ -46,11 +48,22 @@ export function riichiRulesFrom(s: RiichiSettings) {
   return { ...preset.rules, length: s.length }
 }
 
+export const DEFAULT_SANMA_SETTINGS: RiichiSettings = { preset: 'majsoul-sanma', length: 'hanchan' }
+
+/** 三麻設定 → 規則引擎的規則。 */
+export function sanmaRulesFrom(s: RiichiSettings) {
+  const preset = SANMA_PRESETS.find((p) => p.id === s.preset) ?? SANMA_PRESETS[0]
+  return { ...preset.rules, length: s.length }
+}
+
+/** 日麻類的玩法（四麻、三麻）：用點數計分，不算籌碼。 */
+const isRiichiLike = (v: VariantId) => v === 'riichi' || v === 'sanma'
+
 const STORAGE_KEY = 'mahjong.settings'
 
 /** 記住上次的選擇（只是方便用，讀不到就用預設值）。 */
 export function loadSettings(): GameSettings {
-  const fallback: GameSettings = { variant: 'taiwan16', difficulty: 'normal', stake: 'free', custom: DEFAULT_CUSTOM, tai: {}, riichi: DEFAULT_RIICHI_SETTINGS }
+  const fallback: GameSettings = { variant: 'taiwan16', difficulty: 'normal', stake: 'free', custom: DEFAULT_CUSTOM, tai: {}, riichi: DEFAULT_RIICHI_SETTINGS, sanma: DEFAULT_SANMA_SETTINGS }
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Partial<GameSettings> | null
     const variant = VARIANTS.find((v) => v.id === saved?.variant && v.available)?.id ?? fallback.variant
@@ -65,7 +78,11 @@ export function loadSettings(): GameSettings {
       preset: RIICHI_PRESETS.find((p) => p.id === saved?.riichi?.preset)?.id ?? DEFAULT_RIICHI_SETTINGS.preset,
       length: saved?.riichi?.length === 'tonpuu' ? 'tonpuu' : 'hanchan',
     }
-    return { variant, difficulty, stake, custom, tai, riichi }
+    const sanma: RiichiSettings = {
+      preset: SANMA_PRESETS.find((p) => p.id === saved?.sanma?.preset)?.id ?? DEFAULT_SANMA_SETTINGS.preset,
+      length: saved?.sanma?.length === 'tonpuu' ? 'tonpuu' : 'hanchan',
+    }
+    return { variant, difficulty, stake, custom, tai, riichi, sanma }
   } catch {
     return fallback
   }
@@ -189,8 +206,11 @@ export function SetupScreen({
       {settings.difficulty !== 'tutorial' && settings.variant === 'riichi' && (
         <RiichiRuleSection value={settings.riichi} onChange={(riichi) => setSettings((s) => ({ ...s, riichi }))} />
       )}
+      {settings.difficulty !== 'tutorial' && settings.variant === 'sanma' && (
+        <RiichiRuleSection sanma value={settings.sanma} onChange={(sanma) => setSettings((s) => ({ ...s, sanma }))} />
+      )}
 
-      {settings.difficulty !== 'tutorial' && settings.variant !== 'riichi' && (
+      {settings.difficulty !== 'tutorial' && !isRiichiLike(settings.variant) && (
         <section aria-labelledby="stake-title">
           <h2 id="stake-title">打多少錢</h2>
           <div className="wallet-box">
@@ -278,7 +298,7 @@ export function SetupScreen({
         </section>
       )}
 
-      {settings.difficulty !== 'tutorial' && settings.variant !== 'riichi' && (
+      {settings.difficulty !== 'tutorial' && !isRiichiLike(settings.variant) && (
         <section aria-labelledby="rules-title">
           <h2 id="rules-title">台數規則</h2>
           <p className="section-note">每個地方的家規不同。選一種常見的，或逐項調整；打牌分析、復盤和 AI 解說都會用同一套規則。</p>
@@ -286,7 +306,7 @@ export function SetupScreen({
         </section>
       )}
 
-      {settings.difficulty !== 'tutorial' && settings.variant !== 'riichi' && (
+      {settings.difficulty !== 'tutorial' && !isRiichiLike(settings.variant) && (
         <section aria-labelledby="assist-title" data-tour="assist">
           <h2 id="assist-title">輔助功能</h2>
           <p className="section-note">學習用的提示，對局中也可以從右上角的「輔助功能」隨時開關。</p>
@@ -306,15 +326,21 @@ export function SetupScreen({
   )
 }
 
-function RiichiRuleSection({ value, onChange }: { value: RiichiSettings; onChange: (v: RiichiSettings) => void }) {
+function RiichiRuleSection({ value, onChange, sanma = false }: { value: RiichiSettings; onChange: (v: RiichiSettings) => void; sanma?: boolean }) {
+  const hands = sanma ? 3 : 4
   const lengths = [
-    { id: 'hanchan', name: '半莊戰', description: '東場、南場各 4 局（連莊另計），最常見的長度。' },
-    { id: 'tonpuu', name: '東風戰', description: '只打東場 4 局，大約半莊的一半時間。' },
+    { id: 'hanchan', name: '半莊戰', description: `東場、南場各 ${hands} 局（連莊另計），最常見的長度。` },
+    { id: 'tonpuu', name: '東風戰', description: `只打東場 ${hands} 局，大約半莊的一半時間。` },
   ] as const
+  const presets: readonly RiichiPreset[] = sanma ? SANMA_PRESETS : RIICHI_PRESETS
   return (
     <section aria-labelledby="riichi-rules-title">
-      <h2 id="riichi-rules-title">日麻規則</h2>
-      <p className="section-note">日麻用點數計分（起始 25000 點），不算籌碼。規則細節見「日本麻將規則」說明文件；打牌建議會用同一套規則。</p>
+      <h2 id="riichi-rules-title">{sanma ? '三麻規則' : '日麻規則'}</h2>
+      <p className="section-note">
+        {sanma
+          ? '三麻和日麻一樣用點數計分（起始 35000 點、返點 40000），不算籌碼。規則細節見「三人麻將規則」說明文件；打牌建議會用同一套規則。'
+          : '日麻用點數計分（起始 25000 點），不算籌碼。規則細節見「日本麻將規則」說明文件；打牌建議會用同一套規則。'}
+      </p>
       <div className="option-grid stakes" role="radiogroup" aria-label="對局長度">
         {lengths.map((l) => (
           <button
@@ -331,7 +357,7 @@ function RiichiRuleSection({ value, onChange }: { value: RiichiSettings; onChang
         ))}
       </div>
       <div className="option-grid stakes" role="radiogroup" aria-label="規則組合">
-        {RIICHI_PRESETS.map((p) => (
+        {presets.map((p) => (
           <button
             key={p.id}
             type="button"

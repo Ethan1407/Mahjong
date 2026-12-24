@@ -13,6 +13,7 @@ import {
   replayRiichiRound,
   reviewRiichiRound,
   riichiClaimLabel,
+  playersOf,
   riichiTemplate,
   sortHand,
   tileName,
@@ -22,7 +23,7 @@ import {
   type RRoundState,
 } from '../../riichi'
 import { RiichiClaimHint } from './RiichiClaimHint'
-import { MeldView, RTile, seatName } from './parts'
+import { KitaView, MeldView, RTile, seatName } from './parts'
 import { HUMAN } from './useRiichiGame'
 import '../table.css'
 import '../replay.css'
@@ -32,7 +33,8 @@ const WIND = ['東', '南', '西', '北']
 const shantenText = (n: number) => (n < 0 ? '和牌' : n === 0 ? '聽牌' : `${n} 向聽`)
 
 function describe(a: RAction, before: RRoundState): string {
-  const who = seatName(a.seat)
+  const n = before.players.length
+  const who = seatName(a.seat, n)
   switch (a.type) {
     case 'discard':
       return `${who}${a.riichi ? '立直，' : ''}打出 ${tileName(a.tile)}`
@@ -48,6 +50,8 @@ function describe(a: RAction, before: RRoundState): string {
       return `${who}加槓 ${tileName(a.kind)}`
     case 'kyuushu':
       return `${who}宣告九種九牌`
+    case 'kita':
+      return `${who}拔北`
     default:
       return `${who}${riichiClaimLabel(a, before.pending?.tile ?? 0)}`
   }
@@ -106,7 +110,7 @@ export function RiichiReplayScreen({ record, title, onClose }: { record: RRoundR
       <div className="replay-inner">
         <header className="replay-head">
           <div>
-            <h2 id="riichi-replay-title">日麻復盤{title ? `：${title}` : ''}</h2>
+            <h2 id="riichi-replay-title">{playersOf(record.config.rules) === 3 ? '三麻' : '日麻'}復盤{title ? `：${title}` : ''}</h2>
             <p className="replay-summary">
               你有 {review.decisions.length} 個決定：
               <span className="sev-chip major">大失誤 {c.major}</span>
@@ -193,13 +197,15 @@ export function RiichiReplayScreen({ record, title, onClose }: { record: RRoundR
 
 export function resultText(s: RRoundState): string {
   const r = s.result
+  const n = s.players.length
   if (!r) return '還沒結束'
   if (r.type === 'draw') return r.reason === 'exhaustive' ? '荒牌流局' : '途中流局'
-  return r.wins.map((w) => `${seatName(w.winner)}${w.loser === null ? '自摸' : `榮和（${seatName(w.loser)}放銃）`} ${w.result.yakuman > 0 ? (w.result.limit ?? '役滿') : `${w.result.han} 翻 ${w.result.fu} 符`}`).join('；')
+  return r.wins.map((w) => `${seatName(w.winner, n)}${w.loser === null ? '自摸' : `榮和（${seatName(w.loser, n)}放銃）`} ${w.result.yakuman > 0 ? (w.result.limit ?? '役滿') : `${w.result.han} 翻 ${w.result.fu} 符`}`).join('；')
 }
 
 function Board({ state, step, decision, showHands }: { state: RRoundState; step: RAction | null; decision: RReviewedDecision | null; showHands: boolean }) {
-  const order = [1, 2, 3, 0].map((d) => (HUMAN + d) % 4)
+  const n = state.players.length
+  const order = [...Array(n).keys()].map((d) => (HUMAN + d + 1) % n)
   const advice = decision?.advice ?? null
   const played = step && step.type === 'discard' && step.seat === HUMAN ? step.tile : null
   const recTile = advice ? advice.options.find((o) => o.kind === advice.recommended)?.tile ?? null : null
@@ -216,11 +222,11 @@ function Board({ state, step, decision, showHands }: { state: RRoundState; step:
         const reveal = seat === HUMAN || showHands
         const seen = new Set<number>()
         return (
-          <section key={seat} className={`replay-seat${step?.seat === seat ? ' active' : ''}`} aria-label={seatName(seat)}>
+          <section key={seat} className={`replay-seat${step?.seat === seat ? ' active' : ''}`} aria-label={seatName(seat, n)}>
             <div className="replay-seat-head">
-              <strong>{seatName(seat)}</strong>
+              <strong>{seatName(seat, n)}</strong>
               <span className="replay-wind">
-                {WIND[(seat - state.config.dealer + 4) % 4]}家{seat === state.config.dealer ? '・莊' : ''}・{state.scores[seat]} 點
+                {WIND[(seat - state.config.dealer + n) % n]}家{seat === state.config.dealer ? '・莊' : ''}・{state.scores[seat]} 點
               </span>
               {p.riichi > 0 && <span className="riichi-stick">立直</span>}
             </div>
@@ -238,10 +244,11 @@ function Board({ state, step, decision, showHands }: { state: RRoundState; step:
                 <span className="replay-hidden">{p.hand.length} 張</span>
               )}
               {p.melds.map((m, i) => (
-                <MeldView key={i} m={m} owner={seat} size="xs" />
+                <MeldView key={i} m={m} owner={seat} size="xs" players={n} />
               ))}
+              <KitaView tiles={p.kita} size="xs" />
             </div>
-            <div className="replay-river" aria-label={`${seatName(seat)}的牌河`}>
+            <div className="replay-river" aria-label={`${seatName(seat, n)}的牌河`}>
               {p.river.map((r, i) => (
                 <RTile key={i} t={r.tile} size="xs" dim={r.claimed} sideways={i === p.riichiIndex} />
               ))}
@@ -293,7 +300,7 @@ function DecisionPanel({ d, state, record }: { d: RReviewedDecision; state: RRou
       {a && (
         <>
           <p className="replay-rec">
-            建議：打{tileName(a.options.find((o) => o.kind === a.recommended)!.tile)}。{a.reason}
+            {a.kita ? a.reason : <>建議：打{tileName(a.options.find((o) => o.kind === a.recommended)!.tile)}。{a.reason}</>}
           </p>
           <table className="stat-table replay-compare">
             <thead>

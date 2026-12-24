@@ -43,6 +43,8 @@ export interface RiichiClaimFact {
 
 export interface RiichiFacts {
   variant: 'riichi'
+  /** 三人麻將。 */
+  sanma: boolean
   kind: 'discard' | 'claim'
   /** 第幾巡（你打的第幾張牌）。 */
   turn: number
@@ -60,14 +62,18 @@ export interface RiichiFacts {
   recommendation: { choice: string; reason: string }
 }
 
-const REL = ['你', '下家', '對家', '上家']
+const REL4 = ['你', '下家', '對家', '上家']
+const REL3 = ['你', '下家', '上家']
 
 /** 從復盤結果整理事實。 */
 export function buildRiichiFacts(d: RReviewedDecision, state: RRoundState, seat: number): RiichiFacts {
   const me = state.players[seat]
-  const riichiSeats = state.players.map((p, s) => (p.riichi > 0 && s !== seat ? REL[(s - seat + 4) % 4] : null)).filter((x): x is string => x !== null)
+  const n = state.players.length
+  const rel = n === 3 ? REL3 : REL4
+  const riichiSeats = state.players.map((p, s) => (p.riichi > 0 && s !== seat ? rel[(s - seat + n) % n] : null)).filter((x): x is string => x !== null)
   const base = {
     variant: 'riichi' as const,
+    sanma: n === 3,
     kind: d.kind,
     turn: me.discards + 1,
     wallLeft: state.live.length,
@@ -122,10 +128,10 @@ export function buildRiichiFacts(d: RReviewedDecision, state: RRoundState, seat:
   const recTile = a ? a.options.find((o) => o.kind === a.recommended)!.tile : null
   return {
     ...base,
-    played: d.action.type === 'discard' ? `${d.action.riichi ? '立直，' : ''}打${tileName(d.action.tile)}` : d.action.type === 'tsumo' ? '自摸' : '其他',
+    played: d.action.type === 'discard' ? `${d.action.riichi ? '立直，' : ''}打${tileName(d.action.tile)}` : d.action.type === 'tsumo' ? '自摸' : d.action.type === 'kita' ? '拔北' : '其他',
     options,
     claim: null,
-    recommendation: { choice: recTile !== null ? `打${tileName(recTile)}` : '', reason: a?.reason ?? '' },
+    recommendation: { choice: a?.kita ? '拔北' : recTile !== null ? `打${tileName(recTile)}` : '', reason: a?.reason ?? '' },
   }
 }
 
@@ -156,6 +162,7 @@ export const RIICHI_SYSTEM_PROMPT = `你是日本麻將（立直麻將）的教�
 - 最後給一個以後可以用的觀念（日麻特有的觀念，例如役、立直、振聽、現物，比較重要）。
 - 判斷一律以 <facts> 為準。不要自己重新判斷該打哪張，不要推翻引擎的等級。
 - 只能提到 <facts> 裡出現的牌和數字，不要估計或編造其他數字，也不要猜別人手上有什麼牌。
+- 如果 sanma 是 true，這是三人麻將：沒有二到八萬、不能吃，北可以拔出來當北寶。
 - 如果 kind 是 claim，這一手是「別人打出一張牌，要不要吃、碰、槓」：choices 列出每一種選擇（之後的向聽數、進張、要再打哪張、還能做的役、會不會失去門前）。
 - 向聽數 0 代表聽牌，-1 代表和牌。「fastest」是牌效最好的打法，「recommended」是綜合考慮安全度和寶牌的建議，兩者可能不同。
 - 不要用標題、條列或 Markdown，直接寫一段話。`

@@ -2,7 +2,7 @@
  * 日麻的一場（東風戰或半莊戰）：局的輪替、連莊、本場、立直棒、結束條件與最終成績。
  *
  * 結束條件：
- *   - 打完最後一局（東風戰：東四局；半莊戰：南四局）。不延長（沒有西入）。
+ *   - 打完最後一局（東風戰：東四局；半莊戰：南四局；三麻每個場只有 3 局）。不延長（沒有西入）。
  *   - 擊飛：有人點數低於 0（規則 tobi）。
  *   - 和了止め：最後一局莊家和了或聽牌、而且是第一名（規則 agariYame）。
  * 結束時桌上的立直棒給第一名。同分時依起家順序（離起家近的排前面）。
@@ -44,7 +44,7 @@ export interface RMatchState {
   firstDealer: Seat
   /** 場風 0 東、1 南。 */
   roundWind: number
-  /** 這個場的第幾局（0–3）。 */
+  /** 這個場的第幾局（0 到人數 − 1）。 */
   handIndex: number
   honba: number
   kyoutaku: number
@@ -55,7 +55,7 @@ export interface RMatchState {
   finished: boolean
 }
 
-export const dealerOf = (m: Pick<RMatchState, 'firstDealer' | 'handIndex'>) => (m.firstDealer + m.handIndex) % 4
+export const dealerOf = (m: Pick<RMatchState, 'firstDealer' | 'handIndex' | 'rules'>) => (m.firstDealer + m.handIndex) % m.rules.players
 
 const WIND_CHARS = ['東', '南', '西', '北']
 const NUMS = ['一', '二', '三', '四']
@@ -88,7 +88,7 @@ export function startRiichiMatch(config: RMatchConfig): RMatchState {
     handIndex: 0,
     honba: 0,
     kyoutaku: 0,
-    scores: [0, 1, 2, 3].map(() => rules.startPoints),
+    scores: new Array(rules.players).fill(rules.startPoints),
     handNumber: 0,
     round: null,
     history: [],
@@ -100,11 +100,12 @@ export function startRiichiMatch(config: RMatchConfig): RMatchState {
 /** 最後一局是哪個場的第幾局。 */
 const lastWind = (rules: RiichiRules) => (rules.length === 'tonpuu' ? 0 : 1)
 
-export const isAllLast = (m: Pick<RMatchState, 'rules' | 'roundWind' | 'handIndex'>) => m.roundWind === lastWind(m.rules) && m.handIndex === 3
+export const isAllLast = (m: Pick<RMatchState, 'rules' | 'roundWind' | 'handIndex'>) => m.roundWind === lastWind(m.rules) && m.handIndex === m.rules.players - 1
 
 /** 名次（0 = 第一名）：點數高的在前，同分時離起家近的在前。 */
 export function ranking(scores: number[], firstDealer: Seat): Seat[] {
-  return [0, 1, 2, 3].sort((a, b) => scores[b] - scores[a] || (a - firstDealer + 4) % 4 - (b - firstDealer + 4) % 4)
+  const n = scores.length
+  return [...Array(n).keys()].sort((a, b) => scores[b] - scores[a] || (a - firstDealer + n) % n - (b - firstDealer + n) % n)
 }
 
 /** 一局打完後進下一局（或結束）。 */
@@ -136,7 +137,7 @@ export function nextRiichiHand(m: RMatchState): RMatchState {
   }
   if (!keep && !finished) {
     handIndex++
-    if (handIndex === 4) {
+    if (handIndex === m.rules.players) {
       handIndex = 0
       roundWind++
     }
@@ -163,10 +164,11 @@ export function nextRiichiHand(m: RMatchState): RMatchState {
 /** 最終成績（千點為單位，含返點、順位馬與頭名的 oka）。 */
 export function finalPoints(m: RMatchState): number[] {
   const order = ranking(m.scores, m.firstDealer)
-  const oka = ((m.rules.returnPoints - m.rules.startPoints) * 4) / 1000
-  const out = [0, 0, 0, 0]
+  const n = m.rules.players
+  const oka = ((m.rules.returnPoints - m.rules.startPoints) * n) / 1000
+  const out = new Array(n).fill(0)
   order.forEach((seat, place) => {
-    out[seat] = Math.round(((m.scores[seat] - m.rules.returnPoints) / 1000 + m.rules.uma[place] + (place === 0 ? oka : 0)) * 10) / 10
+    out[seat] = Math.round(((m.scores[seat] - m.rules.returnPoints) / 1000 + (m.rules.uma[place] ?? 0) + (place === 0 ? oka : 0)) * 10) / 10
   })
   return out
 }

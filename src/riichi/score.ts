@@ -49,6 +49,10 @@ export interface AgariContext {
   doraIndicators: Tile[]
   /** 裏寶牌指示牌（只有立直時才算）。 */
   uraIndicators?: Tile[]
+  /** 人數（三麻的寶牌：1 萬指示 9 萬）。預設 4。 */
+  players?: number
+  /** 拔出來的北（三麻）：每張 1 翻北寶，北是寶牌時也算寶牌。 */
+  kita?: Tile[]
 }
 
 export interface YakuItem {
@@ -72,6 +76,8 @@ export interface AgariResult {
   dora: number
   ura: number
   aka: number
+  /** 北寶（三麻拔北）的翻數。 */
+  kita: number
   /** 總翻數（含寶牌；役滿時為 0）。 */
   han: number
   fu: number
@@ -344,14 +350,16 @@ export function basePoints(han: number, fu: number, yakuman: number, rules: Riic
   return { base: b, limit: null }
 }
 
-function countDora(ctx: AgariContext): { dora: number; ura: number; aka: number } {
-  const all = [...ctx.hand, ...ctx.melds.flatMap((m) => m.tiles)]
+function countDora(ctx: AgariContext): { dora: number; ura: number; aka: number; kita: number } {
+  const kita = ctx.kita ?? []
+  const all = [...ctx.hand, ...ctx.melds.flatMap((m) => m.tiles), ...kita]
   const kinds = all.map(kindOf)
-  const count = (indicators: Tile[]) => indicators.reduce((a, ind) => a + kinds.filter((k) => k === doraFromIndicator(ind)).length, 0)
+  const count = (indicators: Tile[]) => indicators.reduce((a, ind) => a + kinds.filter((k) => k === doraFromIndicator(ind, ctx.players)).length, 0)
   return {
     dora: count(ctx.doraIndicators),
     ura: ctx.riichi > 0 ? count(ctx.uraIndicators ?? []) : 0,
     aka: all.filter(isRed).length,
+    kita: kita.length,
   }
 }
 
@@ -361,11 +369,11 @@ function finishResult(ctx: AgariContext, rules: RiichiRules, yaku: YakuItem[], f
   if (yakumanItems.length > 0) {
     const yakuman = yakumanItems.reduce((a, y) => a + y.yakuman!, 0)
     const { base, limit } = basePoints(0, 0, yakuman, rules)
-    return { yaku: yakumanItems, dora: 0, ura: 0, aka: 0, han: 0, fu: 0, fuItems: [], yakuman, base, limit }
+    return { yaku: yakumanItems, dora: 0, ura: 0, aka: 0, kita: 0, han: 0, fu: 0, fuItems: [], yakuman, base, limit }
   }
   if (yaku.length === 0) return null
   const d = countDora(ctx)
-  const han = yaku.reduce((a, y) => a + y.han, 0) + d.dora + d.ura + d.aka
+  const han = yaku.reduce((a, y) => a + y.han, 0) + d.dora + d.ura + d.aka + d.kita
   let fu = fixedFu ?? roundUp10(fuItems.reduce((a, f) => a + f.fu, 0))
   // 副露的平和型（沒有任何符）至少算 30 符
   if (fixedFu === undefined && fu === 20 && !ctx.tsumo) fu = 30
@@ -430,24 +438,42 @@ export interface AgariPaymentInput {
   /** 放銃者；自摸時為 null。 */
   loser: number | null
   dealer: number
-  /** 本場數（每本場：榮和 300 點、自摸每家 100 點）。 */
+  /** 本場數（四麻每本場：榮和 300 點、自摸每家 100 點）。 */
   honba: number
   /** 桌上的立直棒（供託），每根 1000 點，給和了的人。 */
   kyoutaku: number
+  /** 人數，預設 4。 */
+  players?: number
+  /** 三麻自摸損：缺席那家的份不付。預設 false（由另外兩家平分）。 */
+  tsumoLoss?: boolean
+  /** 每一本場的總額，預設 300。 */
+  honbaPoints?: number
+}
+
+/**
+ * 自摸時每一家要付的倍數（乘上基本點再進位到百）。
+ * 三麻沒有北家：不算自摸損時，四麻裡北家那份（莊家和了 2 倍、閒家和了 1 倍）由兩家平分。
+ */
+function tsumoMultiplier(payerIsDealer: boolean, dealerWin: boolean, players: number, tsumoLoss: boolean): number {
+  const own = dealerWin || payerIsDealer ? 2 : 1
+  if (players === 4 || tsumoLoss) return own
+  return own + (dealerWin ? 2 : 1) / 2
 }
 
 /** 這次和了每個座位的點數變化（加總 = 供託 × 1000，因為供託是之前就從大家手上拿走的）。 */
 export function agariPayments(p: AgariPaymentInput): number[] {
-  const deltas = [0, 0, 0, 0]
+  const n = p.players ?? 4
+  const honbaTotal = p.honbaPoints ?? 300
+  const deltas = new Array(n).fill(0)
   const dealerWin = p.winner === p.dealer
   if (p.loser !== null) {
-    const pay = ceil100(p.base * (dealerWin ? 6 : 4)) + p.honba * 300
+    const pay = ceil100(p.base * (dealerWin ? 6 : 4)) + p.honba * honbaTotal
     deltas[p.loser] -= pay
     deltas[p.winner] += pay
   } else {
-    for (let s = 0; s < 4; s++) {
+    for (let s = 0; s < n; s++) {
       if (s === p.winner) continue
-      const pay = ceil100(p.base * (dealerWin || s === p.dealer ? 2 : 1)) + p.honba * 100
+      const pay = ceil100(p.base * tsumoMultiplier(s === p.dealer, dealerWin, n, !!p.tsumoLoss)) + (p.honba * honbaTotal) / (n - 1)
       deltas[s] -= pay
       deltas[p.winner] += pay
     }
@@ -457,8 +483,8 @@ export function agariPayments(p: AgariPaymentInput): number[] {
 }
 
 /** 畫面用：「3900」「1000／2000」「2000 all」這種說法（不含本場）。 */
-export function pointsText(base: number, dealerWin: boolean, tsumo: boolean): string {
+export function pointsText(base: number, dealerWin: boolean, tsumo: boolean, players = 4, tsumoLoss = false): string {
   if (!tsumo) return `${ceil100(base * (dealerWin ? 6 : 4))}`
-  if (dealerWin) return `${ceil100(base * 2)} all`
-  return `${ceil100(base)}／${ceil100(base * 2)}`
+  if (dealerWin) return `${ceil100(base * tsumoMultiplier(false, true, players, tsumoLoss))} all`
+  return `${ceil100(base * tsumoMultiplier(false, false, players, tsumoLoss))}／${ceil100(base * tsumoMultiplier(true, false, players, tsumoLoss))}`
 }

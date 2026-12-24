@@ -110,7 +110,8 @@ export function ProfileScreen({ onBack }: { onBack: () => void }) {
       </section>
       {open && <ReplayScreen record={open.record} title={open.roundLabel} onClose={() => setOpen(null)} />}
 
-      <RiichiProfileSection key={riichiKey} />
+      <RiichiProfileSection key={`riichi-${riichiKey}`} />
+      <RiichiProfileSection key={`sanma-${riichiKey}`} mode="sanma" />
 
       <section aria-labelledby="style-title">
         <h2 id="style-title">打牌風格</h2>
@@ -183,7 +184,7 @@ export function ProfileScreen({ onBack }: { onBack: () => void }) {
           type="button"
           className="wallet-reset"
           onClick={() => {
-            if (window.confirm('確定要清除所有遊玩數據、錯誤統計和對局紀錄（含日麻）嗎？（錢包不受影響）')) {
+            if (window.confirm('確定要清除所有遊玩數據、錯誤統計和對局紀錄（含日麻、三麻）嗎？（錢包不受影響）')) {
               setStats(resetStats())
               setMistakes(resetMistakeStats())
               clearReplays()
