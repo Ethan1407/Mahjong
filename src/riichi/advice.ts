@@ -70,7 +70,8 @@ export interface RiichiAdvice {
   kita: boolean
 }
 
-function waitInfo(v: RView, hand: Tile[], kind: Tile, visible: number[], riverKinds: Set<Tile>): WaitInfo {
+/** 聽某一種牌時的資訊（剩幾張、有沒有役、立直／默聽的點數、是否振聽）。hand 是 3n+1 張的暗手。 */
+export function riichiWaitInfo(v: RView, hand: Tile[], kind: Tile, visible: number[], riverKinds: Set<Tile>): WaitInfo {
   const me = v.seats[v.seat]
   const winTile = kind
   const base: AgariContext = {
@@ -116,7 +117,7 @@ export function riichiAdvice(v: RView): RiichiAdvice | null {
     const tile = phys.find((t) => !isRed(t)) ?? phys[0]
     const rest = [...v.hand]
     rest.splice(rest.indexOf(tile), 1)
-    const waits = o.shanten === 0 ? riichiWaits(kindCounts(rest), me.melds.length, v.avail).map((k) => waitInfo(v, rest, k, visible, new Set([...riverKinds, o.kind]))) : []
+    const waits = o.shanten === 0 ? riichiWaits(kindCounts(rest), me.melds.length, v.avail).map((k) => riichiWaitInfo(v, rest, k, visible, new Set([...riverKinds, o.kind]))) : []
     return {
       kind: o.kind,
       tile,

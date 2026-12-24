@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { tileName, type Tile as TileId } from '../engine'
 import { analyzeHand } from '../recognize/analyzeHand'
 import { checkHand, formatTiles, tryParseTiles, type RecognizedHand } from '../recognize/parse'
+import type { RecognizedRiichiHand } from '../recognize/riichiParse'
+import { RiichiHandPanel } from './riichi/RiichiHandPanel'
 import { DecorMenu } from './DecorMenu'
 import { TileRow } from './Tile'
 
@@ -19,9 +21,18 @@ function readAsBase64(file: File): Promise<string> {
   })
 }
 
+type HandVariant = 'taiwan16' | 'riichi' | 'sanma'
+
+const HAND_VARIANTS: { id: HandVariant; name: string }[] = [
+  { id: 'taiwan16', name: '台灣麻將' },
+  { id: 'riichi', name: '日本麻將' },
+  { id: 'sanma', name: '三人麻將' },
+]
+
 /**
  * 手牌分析：上傳線上麻將的截圖讓 AI 辨識手牌，或直接輸入，然後用規則引擎分析該打哪張。
  * AI 只負責「看牌」；分析一律由規則引擎計算，辨識錯了可以直接修改輸入框。
+ * 台麻、日麻、三麻各用自己的辨識格式和規則引擎（日麻的部分在 RiichiHandPanel）。
  */
 export function HandAnalysisScreen({ onBack }: { onBack: () => void }) {
   const [handText, setHandText] = useState('')
@@ -31,6 +42,8 @@ export function HandAnalysisScreen({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [warnings, setWarnings] = useState<string[]>([])
+  const [variant, setVariant] = useState<HandVariant>('taiwan16')
+  const [riichiRecognized, setRiichiRecognized] = useState<{ data: RecognizedRiichiHand; nonce: number } | null>(null)
 
   const hand = tryParseTiles(handText)
   const meldGroups = meldText.split(/[,，、;；]/).map((g) => g.trim()).filter(Boolean)
@@ -60,10 +73,16 @@ export function HandAnalysisScreen({ onBack }: { onBack: () => void }) {
       const res = await fetch('/api/recognize', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ image, mediaType: file.type }),
+        body: JSON.stringify({ image, mediaType: file.type, variant }),
       })
-      const data = (await res.json().catch(() => null)) as (RecognizedHand & { error?: string }) | null
+      const data = (await res.json().catch(() => null)) as ((RecognizedHand | RecognizedRiichiHand) & { error?: string }) | null
       if (!res.ok || !data || data.error) throw new Error(data?.error ?? (res.status === 404 ? '這個環境沒有辨識服務，請改用手動輸入' : '辨識失敗'))
+      if (variant !== 'taiwan16') {
+        setRiichiRecognized({ data: data as RecognizedRiichiHand, nonce: Date.now() })
+        setWarnings(data.warnings)
+        return
+      }
+      if (!('flowers' in data)) throw new Error('辨識結果格式不正確')
       setHandText(formatTiles(data.hand))
       setMeldText(data.melds.map(formatTiles).join('，'))
       setFlowerText(formatTiles(data.flowers))
@@ -88,6 +107,30 @@ export function HandAnalysisScreen({ onBack }: { onBack: () => void }) {
         <p>上傳線上麻將的截圖，AI 會讀出你的手牌；也可以直接輸入。該打哪張由規則引擎計算，不是 AI 猜的。</p>
       </header>
 
+      <section aria-labelledby="ha-variant">
+        <h2 id="ha-variant">玩法</h2>
+        <div className="option-grid stakes" role="radiogroup" aria-label="玩法">
+          {HAND_VARIANTS.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              role="radio"
+              aria-checked={variant === v.id}
+              className={`option-card${variant === v.id ? ' selected' : ''}`}
+              onClick={() => {
+                setVariant(v.id)
+                setRiichiRecognized(null)
+                setWarnings([])
+                setError(null)
+              }}
+              disabled={busy}
+            >
+              <span className="option-title">{v.name}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
       <section aria-labelledby="ha-upload">
         <h2 id="ha-upload">截圖辨識</h2>
         <label className="upload-box">
@@ -110,45 +153,49 @@ export function HandAnalysisScreen({ onBack }: { onBack: () => void }) {
         )}
       </section>
 
-      <section aria-labelledby="ha-input">
-        <h2 id="ha-input">手牌</h2>
-        <p className="section-note">
-          簡寫：m 萬、p 筒、s 條、z 字（1–7 = 東南西北中發白）、f 花（1–8 = 春夏秋冬梅蘭竹菊）。例如 <code>123m 456p 789s 11z</code>。副露每組用逗號分開。
-        </p>
-        <div className="ha-fields">
-          <label>
-            暗手
-            <input value={handText} onChange={(e) => setHandText(e.target.value)} placeholder="123m 456p 789s 1122z …" aria-invalid={hand === null} />
-          </label>
-          <label>
-            副露
-            <input value={meldText} onChange={(e) => setMeldText(e.target.value)} placeholder="555z，789m" aria-invalid={melds.some((m) => m === null)} />
-          </label>
-          <label>
-            花牌
-            <input value={flowerText} onChange={(e) => setFlowerText(e.target.value)} placeholder="1f 5f" aria-invalid={flowers === null} />
-          </label>
-        </div>
-        {!parsedOk && <p className="shop-message no">有看不懂的牌，請檢查格式（例如 1–9m、1–7z）。</p>}
-        {parsedOk && hand!.length > 0 && (
-          <div className="ha-tiles">
-            <TileRow tiles={hand!} size="md" />
-            {meldTiles.map((m, i) => (
-              <TileRow key={i} tiles={m} size="sm" />
-            ))}
-            {flowers!.length > 0 && <TileRow tiles={flowers!} size="xs" />}
-          </div>
-        )}
-        {problems.length > 0 && (
-          <ul className="ha-warnings">
-            {problems.map((p) => (
-              <li key={p}>⚠ {p}</li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {variant !== 'taiwan16' && <RiichiHandPanel key={variant} players={variant === 'sanma' ? 3 : 4} recognized={riichiRecognized} />}
 
-      {analysis && (
+      {variant === 'taiwan16' && (
+        <section aria-labelledby="ha-input">
+          <h2 id="ha-input">手牌</h2>
+          <p className="section-note">
+            簡寫：m 萬、p 筒、s 條、z 字（1–7 = 東南西北中發白）、f 花（1–8 = 春夏秋冬梅蘭竹菊）。例如 <code>123m 456p 789s 11z</code>。副露每組用逗號分開。
+          </p>
+          <div className="ha-fields">
+            <label>
+              暗手
+              <input value={handText} onChange={(e) => setHandText(e.target.value)} placeholder="123m 456p 789s 1122z …" aria-invalid={hand === null} />
+            </label>
+            <label>
+              副露
+              <input value={meldText} onChange={(e) => setMeldText(e.target.value)} placeholder="555z，789m" aria-invalid={melds.some((m) => m === null)} />
+            </label>
+            <label>
+              花牌
+              <input value={flowerText} onChange={(e) => setFlowerText(e.target.value)} placeholder="1f 5f" aria-invalid={flowers === null} />
+            </label>
+          </div>
+          {!parsedOk && <p className="shop-message no">有看不懂的牌，請檢查格式（例如 1–9m、1–7z）。</p>}
+          {parsedOk && hand!.length > 0 && (
+            <div className="ha-tiles">
+              <TileRow tiles={hand!} size="md" />
+              {meldTiles.map((m, i) => (
+                <TileRow key={i} tiles={m} size="sm" />
+              ))}
+              {flowers!.length > 0 && <TileRow tiles={flowers!} size="xs" />}
+            </div>
+          )}
+          {problems.length > 0 && (
+            <ul className="ha-warnings">
+              {problems.map((p) => (
+                <li key={p}>⚠ {p}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {variant === 'taiwan16' && analysis && (
         <section aria-labelledby="ha-result">
           <h2 id="ha-result">分析</h2>
           {analysis.kind === 'invalid' && <p>{analysis.reason}</p>}

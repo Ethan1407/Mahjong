@@ -264,3 +264,20 @@ p.riichi-odds-note {
   font-size: 0.9em;
   color: #c0392b;
 }
+
+/* 手牌分析（日麻） */
+.ha-tiles .tile-row {
+  flex-wrap: wrap;
+}
+.riichi-ha-table td:nth-child(2),
+.riichi-ha-table td:nth-child(3),
+.riichi-ha-table th {
+  white-space: nowrap;
+}
+.riichi-ha-table td:first-child {
+  white-space: nowrap;
+}
+.riichi-ha-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}

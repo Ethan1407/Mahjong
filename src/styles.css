@@ -1275,12 +1275,13 @@ button:focus-visible {
 }
 .ha-fields label {
   display: grid;
-  grid-template-columns: 4em 1fr;
+  grid-template-columns: 5em 1fr;
   align-items: center;
   gap: 8px;
   font-weight: 600;
 }
-.ha-fields input {
+.ha-fields input,
+.ha-fields select {
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -1288,6 +1289,16 @@ button:focus-visible {
   background: var(--bg, transparent);
   color: var(--text);
   font: inherit;
+}
+.ha-fields select {
+  justify-self: start;
+  min-width: 8em;
+}
+.ha-dora {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.85em;
 }
 .ha-fields input[aria-invalid='true'] {
   border-color: var(--neg);

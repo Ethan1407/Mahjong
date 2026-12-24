@@ -56,8 +56,8 @@ describe('包牌的付款', () => {
 })
 
 /**
- * 座位 1 已經碰了白、發，手上有兩張中；莊家（座位 0）手上有一張中。
- * draws：之後依序摸到的牌（座位 1 碰中之後由座位 2 開始摸）。
+ * 座位 1 已經碰了中、發，手上有兩張白；莊家（座位 0）手上有一張白。
+ * draws：之後依序摸到的牌（座位 1 碰白之後由座位 2 開始摸）。
  */
 function paoSetup(draws: string, rules: Partial<RiichiRules> = {}): RRoundState {
   const s = startRiichiRound({ seed: 3, dealer: 0, roundWind: 0, handIndex: 0, honba: 0, kyoutaku: 0, scores: [25000, 25000, 25000, 25000], rules })
@@ -131,19 +131,19 @@ describe('包牌的判定', () => {
 })
 
 describe('避免包牌', () => {
-  it('打牌建議：同樣聽牌時不打中，也會提醒', () => {
+  it('打牌建議：同樣聽牌時不打白，也會提醒', () => {
     const v = getRiichiView(paoSetup(''), 0)
     const a = riichiAdvice(v)!
-    const chun = a.options.find((o) => o.kind === k('7z'))!
-    expect(chun.paoSeat).toBe(1)
+    const haku = a.options.find((o) => o.kind === k('7z'))!
+    expect(haku.paoSeat).toBe(1)
     expect(a.recommended).not.toBe(k('7z'))
     expect(a.reason).toContain('包牌')
-    // 硬打中：復盤記一條「打出會被包牌的牌」
+    // 硬打白：復盤記一條「打出會被包牌的牌」
     const g = gradeRiichiDiscard(a, { type: 'discard', seat: 0, tile: p('7z')[0] }, null, v)
     expect(g.issues.some((i) => i.code === 'pao-risk')).toBe(true)
   })
 
-  it('普通、困難的機器人不打中', () => {
+  it('普通、困難的機器人不打白', () => {
     const v = getRiichiView(paoSetup(''), 0)
     for (const level of ['normal', 'hard'] as const) {
       const a = riichiBot(level)(v, createRng(1))

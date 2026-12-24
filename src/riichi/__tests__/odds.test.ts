@@ -57,7 +57,7 @@ describe('日麻和了率模擬', () => {
     for (const t of p('1m 2m 3m')) hand.splice(hand.indexOf(t), 1)
     const s: RRoundState = { ...s0, players: s0.players.map((pl, i) => (i === 0 ? { ...pl, hand, melds: [{ type: 'chi', tiles: p('1m 2m 3m'), from: 3, called: k('1m') }] } : pl)) }
     const v = getRiichiView(s, 0)
-    // 打白聽 2s5s，可是沒有役（有 1m、9p、9s，不是斷么九；不是門前）
+    // 打中聽 2s5s，可是沒有役（有 1m、9p、9s，不是斷么九；不是門前）
     const [open] = simulateRiichiOdds(v, [k('5z')], { trials: 300, seed: 3 })
     const [menzen] = simulateRiichiOdds(getRiichiView(roundWith('123m 456p 789s 34s 99p', '5z'), 0), [k('5z')], { trials: 300, seed: 3 })
     expect(open.winRate).toBeLessThan(0.05)
