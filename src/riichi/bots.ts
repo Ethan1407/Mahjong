@@ -16,6 +16,7 @@ import type { RAction } from './round'
 import { doraFromIndicator, isRed, isYaochu, kindCounts, kindOf, NORTH } from './tiles'
 import { riichiVisibleCounts, type RView } from './view'
 import { scoreAgari } from './score'
+import { simulateChoices } from './pushSim'
 import type { Tile } from '../engine'
 
 export type RiichiBotLevel = 'easy' | 'normal' | 'hard'
@@ -33,6 +34,8 @@ export type RiichiBotLevel = 'easy' | 'normal' | 'hard'
  *   試過沒有變強、預設關：pushFold（約 −40，棄太多、和了率掉）、callTenpai（−135，失去門前立直）、
  *         readDanger（−8 ±19）、valueKeep（−38 ±57）；沒有留下的：滿貫以上默聽（−20 ±12）、
  *         兩向聽往前看一步（−0 ±24，又慢 50%）。
+ *   第五版試過、預設關：pushSim（押引模擬）。每次抽 24 次樣本時四麻 +28 ±17，但最慢一步要 1.2 秒；
+ *         依牌山張數減少樣本、把思考時間壓到 0.3 秒以內後，四麻 +5 ±23、三麻 +27 ±44（在誤差範圍內）。
  * 全部關掉就是第一版的困難機器人（HARD_V1_TWEAKS）。
  */
 export interface HardTweaks {
@@ -58,6 +61,8 @@ export interface HardTweaks {
   callCare: boolean
   /** 有人威脅時也照樣立直（第一版在牌山剩不到 8 張時改默聽）。 */
   riichiAlways: boolean
+  /** 押引拿不定時（有人立直、一向聽或聽牌），抽樣看不到的牌、押和棄各打完這一局比平均點數。 */
+  pushSim: boolean
 }
 export const HARD_TWEAKS: HardTweaks = {
   readDanger: false,
@@ -71,6 +76,7 @@ export const HARD_TWEAKS: HardTweaks = {
   pushWait: true,
   callCare: true,
   riichiAlways: true,
+  pushSim: false,
 }
 export const HARD_V1_TWEAKS: HardTweaks = {
   readDanger: false,
@@ -84,6 +90,7 @@ export const HARD_V1_TWEAKS: HardTweaks = {
   pushWait: false,
   callCare: false,
   riichiAlways: false,
+  pushSim: false,
 }
 export const HARD_TWEAK_NAMES: Record<keyof HardTweaks, string> = {
   readDanger: '讀牌（壁、one chance、副露與染手）',
@@ -97,6 +104,7 @@ export const HARD_TWEAK_NAMES: Record<keyof HardTweaks, string> = {
   pushWait: '押的時候選聽牌看點數與危險度',
   callCare: '門前只碰役牌',
   riichiAlways: '有人威脅也照樣立直',
+  pushSim: '模擬估計押引期望值',
 }
 
 export const isValueKind = (v: RView, k: Tile) => k >= 31 || k === 27 + v.seats[v.seat].wind || k === 27 + v.roundWind
@@ -277,7 +285,11 @@ export function doraValue(v: RView, k: Tile): number {
   return v.doraIndicators.filter((i) => doraFromIndicator(i, v.rules.players) === k).length
 }
 
-function chooseDiscard(v: RView, level: RiichiBotLevel, rng: Rng, tweaks: HardTweaks = HARD_TWEAKS): RAction {
+/** 押引模擬的設定（比較、調整用）。 */
+/** 押引模擬：抽樣次數 × 牌山剩的張數不超過 budget（控制思考時間），最少 minSamples、最多 samples 次；模擬差 margin 點以上才推翻規則。 */
+export const PUSH_SIM = { samples: 24, minSamples: 4, budget: 250, margin: 1500 }
+
+function chooseDiscard(v: RView, level: RiichiBotLevel, rng: Rng, tweaks: HardTweaks = HARD_TWEAKS, force?: 'push' | 'fold'): RAction {
   const me = v.seats[v.seat]
   const discards = legalDiscardTiles(v)
   if (me.riichi > 0) return discards[0]
@@ -290,18 +302,19 @@ function chooseDiscard(v: RView, level: RiichiBotLevel, rng: Rng, tweaks: HardTw
   if (level !== 'easy' && threats.length > 0) {
     const read = level === 'hard' && tweaks.readDanger
     const danger = (o: RiichiDiscardOption) => totalDanger(v, o.kind, visible, read, threats)
-    const fold =
+    const ruleFold =
       level === 'normal'
         ? best.shanten >= 2
         : tweaks.pushFold
           ? shouldFold(v, best, threats, danger(best))
           : best.shanten >= 2 || (best.shanten === 1 && handValueGuess(v) < 2)
-    if (fold) {
-      pick = [...options].sort((a, b) => danger(a) - danger(b) || a.shanten - b.shanten || b.effectiveCount - a.effectiveCount)[0]
-    } else if (level === 'hard') {
+    const fold = force ? force === 'fold' : ruleFold
+    const foldPick = () => [...options].sort((a, b) => danger(a) - danger(b) || a.shanten - b.shanten || b.effectiveCount - a.effectiveCount)[0]
+    const pushPick = () => {
+      if (level !== 'hard') return best
       // 押的時候，同向聽數裡挑危險度低、進張還不錯的
       const same = options.filter((o) => o.shanten === best.shanten && o.effectiveCount >= best.effectiveCount * 0.7)
-      pick = same.sort((a, b) => danger(a) - danger(b))[0] ?? best
+      let p = same.sort((a, b) => danger(a) - danger(b))[0] ?? best
       if (tweaks.pushWait && best.shanten === 0) {
         // 危險度 1 約當 10000 點的期望損失（權重 8000～40000 結果差不多）
         const K = 10000
@@ -311,9 +324,31 @@ function chooseDiscard(v: RView, level: RiichiBotLevel, rng: Rng, tweaks: HardTw
           const score = tenpaiValue(v, o, visible) - danger(o) * K
           if (score > bestScore) {
             bestScore = score
-            pick = o
+            p = o
           }
         }
+      }
+      return p
+    }
+    pick = fold ? foldPick() : pushPick()
+    if (!force && level === 'hard' && tweaks.pushSim && best.shanten <= 1 && threats.some((s) => v.seats[s].riichi > 0)) {
+      const a = pushPick()
+      const b = foldPick()
+      if (a.kind !== b.kind && danger(a) > 0.05) {
+        const base: HardTweaks = { ...tweaks, pushSim: false }
+        const forced = (mode: 'push' | 'fold'): RBot => riichiBot('hard', (w, r) => chooseDiscard(w, 'hard', r, base, mode), base)
+        const sim = simulateChoices(
+          v,
+          [
+            { action: finishDiscard(v, level, tweaks, options, a, discards, visible), self: forced('push') },
+            { action: finishDiscard(v, level, tweaks, options, b, discards, visible), self: forced('fold') },
+          ],
+          riichiHardBot(base),
+          threats,
+          Math.max(PUSH_SIM.minSamples, Math.min(PUSH_SIM.samples, Math.floor(PUSH_SIM.budget / Math.max(1, v.wallLeft)))),
+          rng,
+        )
+        if (sim) pick = sim[0] - sim[1] > (fold ? PUSH_SIM.margin : -PUSH_SIM.margin) ? a : b
       }
     }
   } else {
@@ -328,6 +363,20 @@ function chooseDiscard(v: RView, level: RiichiBotLevel, rng: Rng, tweaks: HardTw
       pick = ties[0]
     } else pick = ties[Math.floor(rng() * ties.length)]
   }
+  return finishDiscard(v, level, tweaks, options, pick, discards, visible)
+}
+
+/** 選好牌種之後：避開包牌、決定要不要立直，變成實際的動作。 */
+function finishDiscard(
+  v: RView,
+  level: RiichiBotLevel,
+  tweaks: HardTweaks,
+  options: RiichiDiscardOption[],
+  chosen: RiichiDiscardOption,
+  discards: Extract<RAction, { type: 'discard' }>[],
+  visible: number[],
+): RAction {
+  let pick = chosen
   // 普通、困難：不打會被包牌的牌（同向聽數有別的牌可以打時）
   if (level !== 'easy' && paoRiskSeat(v, pick.kind, visible) !== null) {
     const alt = options.find((o) => o.shanten <= pick.shanten && paoRiskSeat(v, o.kind, visible) === null)
