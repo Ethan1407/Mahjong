@@ -144,8 +144,8 @@ export function SetupScreen({
             個人中心
           </button>
         </div>
-        <h1>台灣麻將教練</h1>
-        <p>和三位機器人對局，每打一張牌都告訴你它的機會成本與放槍風險。</p>
+        <h1>麻將教練</h1>
+        <p>和機器人打台灣麻將、日本麻將或三人麻將，每打一張牌都告訴你它的機會成本與放槍風險。</p>
       </header>
 
       <section aria-labelledby="variant-title" data-tour="variant">
