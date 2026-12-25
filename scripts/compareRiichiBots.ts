@@ -7,7 +7,7 @@
  *   npm run compare:riichi -- --a hard --b hard-v1 --others hard-v1   # 其他家改用 hard-v1
  *
  * 機器人名稱：easy、normal、hard（目前的困難）、hard-v1（第一版的困難機器人）、learned，
- * 以及 hard-no-<改進名稱>（只關掉一項改進，看那一項的貢獻）、hard-v1+<改進>+<改進>（第一版只開這幾項）；改進名稱見 HARD_TWEAK_NAMES。
+ * 以及 hard-no-<改進名稱>（只關掉一項改進，看那一項的貢獻）、hard-v1+<改進>+<改進>（第一版只開這幾項）、hard+<改進>（目前的困難再加開這幾項）；改進名稱見 HARD_TWEAK_NAMES。
  */
 import { cpus } from 'node:os'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
@@ -43,6 +43,11 @@ function botByName(name: string): RBot {
   if (name === 'easy' || name === 'normal' || name === 'hard') return riichiBot(name)
   if (name === 'hard-v1') return riichiHardBot(HARD_V1_TWEAKS)
   if (name === 'learned') return riichiLearnedBot(riichiLearnedWeights(setup.players))
+  if (name.startsWith('hard+')) {
+    const on = name.slice(5).split('+')
+    for (const k of on) if (!(k in HARD_TWEAKS)) throw new Error(`不認得的改進：${k}`)
+    return riichiHardBot({ ...HARD_TWEAKS, ...Object.fromEntries(on.map((k) => [k, true])) } as HardTweaks)
+  }
   if (name.startsWith('hard-v1+')) {
     const on = name.slice(8).split('+')
     for (const k of on) if (!(k in HARD_TWEAKS)) throw new Error(`不認得的改進：${k}`)

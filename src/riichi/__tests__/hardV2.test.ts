@@ -1,7 +1,27 @@
 import { describe, expect, it } from 'vitest'
 import { createRng } from '../../engine'
 import { standaloneRiichiView } from '../../recognize/riichiHand'
-import { HARD_TWEAKS, HARD_V1_TWEAKS, SANMA_RULES, kindOf, parseRiichi, playOutRiichiMatch, riichiBot, riichiHardBot, sameRAction, type RBot, type RView } from '..'
+import {
+  HARD_TWEAKS,
+  HARD_V1_TWEAKS,
+  SANMA_RULES,
+  applyRiichiAction,
+  chooseClaim,
+  getRiichiView,
+  kindOf,
+  parseRiichi,
+  playOutRiichiMatch,
+  riichiBot,
+  riichiHardBot,
+  riichiTileSet,
+  sameRAction,
+  startRiichiRound,
+  type RBot,
+  type RView,
+  type Tile,
+} from '..'
+
+const p = parseRiichi
 
 /** 門前 14 張：打 6s 聽 2s5s（兩面 8 張），打 3s 聽 5s 崁張（4 張）。 */
 function tenpaiChoice(furiten2s: boolean): RView {
@@ -47,4 +67,21 @@ describe('困難機器人第二版', () => {
     }
     expect(bad).toEqual([])
   }, 120000)
+
+  it('門前兩向聽：不為了斷么吃牌（第一版會吃）', () => {
+    const pool = riichiTileSet(3)
+    const take = (t: Tile) => pool.splice(pool.indexOf(t), 1)[0]
+    const mine = p('234m 56m 45p 6s 8s 22s 77p').map(take)
+    const draw = take(p('3p')[0])
+    const others = [pool.splice(0, 13), pool.splice(0, 13), pool.splice(0, 13)]
+    const wall: Tile[] = []
+    for (let i = 0; i < 13; i++) wall.push(others[0][i], mine[i], others[1][i], others[2][i])
+    wall.push(draw, ...pool)
+    let s = startRiichiRound({ seed: 1, dealer: 0, roundWind: 0, handIndex: 0, honba: 0, kyoutaku: 0, scores: [25000, 25000, 25000, 25000], wallTiles: wall })
+    s = applyRiichiAction(s, { type: 'discard', seat: 0, tile: draw })
+    const v = getRiichiView(s, 1)
+    expect(v.legal.some((a) => a.type === 'chi')).toBe(true)
+    expect(chooseClaim(v, 'hard').type).toBe('pass')
+    expect(chooseClaim(v, 'hard', HARD_V1_TWEAKS).type).toBe('chi')
+  })
 })

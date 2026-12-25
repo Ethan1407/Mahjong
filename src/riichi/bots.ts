@@ -25,8 +25,10 @@ export type RiichiBotLevel = 'easy' | 'normal' | 'hard'
  * （配對比較，16000 局；數字是每局點數差，對第一版、其他家也是第一版）：
  *   開著：shapeLook（約 +25）、waitChoice（+27 ±17）、callAttack（+12 ±21）、openThreat（+7 ±10）；
  *         四項一起：四麻 +93 ±29、三麻 +115 ±48。
+ *   第三版再開：pushWait（+21 ±14）、callCare（四麻 +168 ±43、三麻 +138 ±45：門前兩向聽為了便宜的役鳴牌，和了點數掉很多）。
  *   試過沒有變強、預設關：pushFold（約 −40，棄太多、和了率掉）、callTenpai（−135，失去門前立直）、
- *         readDanger（−8 ±19）、valueKeep（−38 ±57）。
+ *         readDanger（−8 ±19）、valueKeep（−38 ±57）；沒有留下的：滿貫以上默聽（−20 ±12）、
+ *         兩向聽往前看一步（−0 ±24，又慢 50%）。
  * 全部關掉就是第一版的困難機器人（HARD_V1_TWEAKS）。
  */
 export interface HardTweaks {
@@ -46,6 +48,10 @@ export interface HardTweaks {
   openThreat: boolean
   /** 選聽牌：每一種聽牌的剩餘張數 × 和了點數（沒役算 0、振聽打折），不只看張數。 */
   waitChoice: boolean
+  /** 有人威脅、決定押而且要聽牌時：用「聽牌的期望點數 − 危險度 × 失點」選打哪張，不只挑最安全的。 */
+  pushWait: boolean
+  /** 門前的手只碰役牌：兩向聽以上也不為了斷么之類的便宜役吃碰（一向聽本來就不鳴）。 */
+  callCare: boolean
 }
 export const HARD_TWEAKS: HardTweaks = {
   readDanger: false,
@@ -56,6 +62,8 @@ export const HARD_TWEAKS: HardTweaks = {
   callTenpai: false,
   openThreat: true,
   waitChoice: true,
+  pushWait: true,
+  callCare: true,
 }
 export const HARD_V1_TWEAKS: HardTweaks = {
   readDanger: false,
@@ -66,6 +74,8 @@ export const HARD_V1_TWEAKS: HardTweaks = {
   callTenpai: false,
   openThreat: false,
   waitChoice: false,
+  pushWait: false,
+  callCare: false,
 }
 export const HARD_TWEAK_NAMES: Record<keyof HardTweaks, string> = {
   readDanger: '讀牌（壁、one chance、副露與染手）',
@@ -76,6 +86,8 @@ export const HARD_TWEAK_NAMES: Record<keyof HardTweaks, string> = {
   callTenpai: '門前一向聽鳴牌聽牌',
   openThreat: '副露的人有打點才算威脅',
   waitChoice: '選聽牌看點數與振聽',
+  pushWait: '押的時候選聽牌看點數與危險度',
+  callCare: '門前只碰役牌',
 }
 
 export const isValueKind = (v: RView, k: Tile) => k >= 31 || k === 27 + v.seats[v.seat].wind || k === 27 + v.roundWind
@@ -281,6 +293,19 @@ function chooseDiscard(v: RView, level: RiichiBotLevel, rng: Rng, tweaks: HardTw
       // 押的時候，同向聽數裡挑危險度低、進張還不錯的
       const same = options.filter((o) => o.shanten === best.shanten && o.effectiveCount >= best.effectiveCount * 0.7)
       pick = same.sort((a, b) => danger(a) - danger(b))[0] ?? best
+      if (tweaks.pushWait && best.shanten === 0) {
+        // 危險度 1 約當 10000 點的期望損失（權重 8000～40000 結果差不多）
+        const K = 10000
+        let bestScore = -Infinity
+        for (const o of options) {
+          if (o.shanten !== 0) continue
+          const score = tenpaiValue(v, o, visible) - danger(o) * K
+          if (score > bestScore) {
+            bestScore = score
+            pick = o
+          }
+        }
+      }
     }
   } else {
     const ties = options.filter((o) => o.shanten === best.shanten && o.effectiveCount === best.effectiveCount)
@@ -495,6 +520,7 @@ export function chooseClaim(v: RView, level: RiichiBotLevel, tweaks: HardTweaks 
     const after = Math.min(...riichiDiscards(kindCounts(rest), me.melds.length + 1, undefined, v.avail).map((o) => o.shanten))
     if (after >= now) continue
     if (menzen && now <= 1 && !(a.type === 'pon' && isValueKind(v, k)) && !(hard2 && tweaks.callTenpai && after === 0)) continue
+    if (hard2 && tweaks.callCare && menzen && !(a.type === 'pon' && isValueKind(v, k))) continue
     // 有威脅時只在鳴了能聽牌時鳴（callAttack）
     if (hard2 && threatened && after > 0) continue
     if (!best || after < best.shanten) best = { a, shanten: after }
