@@ -84,4 +84,13 @@ describe('困難機器人第二版', () => {
     expect(chooseClaim(v, 'hard').type).toBe('pass')
     expect(chooseClaim(v, 'hard', HARD_V1_TWEAKS).type).toBe('chi')
   })
+
+  it('有人立直、牌山剩不多時也照樣追立（第一版改默聽）', () => {
+    const v = { ...tenpaiChoice(false), wallLeft: 5 }
+    v.seats = v.seats.map((st, i) => (i === 1 ? { ...st, riichi: 1, riichiIndex: 0 } : st))
+    const now = riichiBot('hard')(v, createRng(1))
+    expect(now.type === 'discard' && !!now.riichi).toBe(true)
+    const old = riichiHardBot(HARD_V1_TWEAKS)(v, createRng(1))
+    expect(old.type === 'discard' && !!old.riichi).toBe(false)
+  })
 })

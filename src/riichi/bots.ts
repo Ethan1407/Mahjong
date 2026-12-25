@@ -26,6 +26,10 @@ export type RiichiBotLevel = 'easy' | 'normal' | 'hard'
  *   開著：shapeLook（約 +25）、waitChoice（+27 ±17）、callAttack（+12 ±21）、openThreat（+7 ±10）；
  *         四項一起：四麻 +93 ±29、三麻 +115 ±48。
  *   第三版再開：pushWait（+21 ±14）、callCare（四麻 +168 ±43、三麻 +138 ±45：門前兩向聽為了便宜的役鳴牌，和了點數掉很多）。
+ *   第四版再開：riichiAlways（四麻 +12 ±5、三麻 +15 ±6）。
+ *   第四版試過、都沒有變強（沒留下）：一向聽押的門檻 1 翻（−13 ±25）或 3 翻（−49 ±27）、一向聽也棄（−74 ±36）、
+ *         不加槓（−6 ±5）、沒立直不槓（−12 ±12）、不喊九種九牌（−2 ±2）、門前三向聽以上不碰役牌（−36 ±19）、
+ *         門前一向聽不碰役牌（−16 ±14）。
  *   試過沒有變強、預設關：pushFold（約 −40，棄太多、和了率掉）、callTenpai（−135，失去門前立直）、
  *         readDanger（−8 ±19）、valueKeep（−38 ±57）；沒有留下的：滿貫以上默聽（−20 ±12）、
  *         兩向聽往前看一步（−0 ±24，又慢 50%）。
@@ -52,6 +56,8 @@ export interface HardTweaks {
   pushWait: boolean
   /** 門前的手只碰役牌：兩向聽以上也不為了斷么之類的便宜役吃碰（一向聽本來就不鳴）。 */
   callCare: boolean
+  /** 有人威脅時也照樣立直（第一版在牌山剩不到 8 張時改默聽）。 */
+  riichiAlways: boolean
 }
 export const HARD_TWEAKS: HardTweaks = {
   readDanger: false,
@@ -64,6 +70,7 @@ export const HARD_TWEAKS: HardTweaks = {
   waitChoice: true,
   pushWait: true,
   callCare: true,
+  riichiAlways: true,
 }
 export const HARD_V1_TWEAKS: HardTweaks = {
   readDanger: false,
@@ -76,6 +83,7 @@ export const HARD_V1_TWEAKS: HardTweaks = {
   waitChoice: false,
   pushWait: false,
   callCare: false,
+  riichiAlways: false,
 }
 export const HARD_TWEAK_NAMES: Record<keyof HardTweaks, string> = {
   readDanger: '讀牌（壁、one chance、副露與染手）',
@@ -88,6 +96,7 @@ export const HARD_TWEAK_NAMES: Record<keyof HardTweaks, string> = {
   waitChoice: '選聽牌看點數與振聽',
   pushWait: '押的時候選聽牌看點數與危險度',
   callCare: '門前只碰役牌',
+  riichiAlways: '有人威脅也照樣立直',
 }
 
 export const isValueKind = (v: RView, k: Tile) => k >= 31 || k === 27 + v.seats[v.seat].wind || k === 27 + v.roundWind
@@ -326,7 +335,7 @@ function chooseDiscard(v: RView, level: RiichiBotLevel, rng: Rng, tweaks: HardTw
   }
   const tile = physicalFor(v, pick.kind)
   const riichi = discards.find((a) => a.tile === tile && a.riichi)
-  if (riichi && shouldRiichi(v, level)) return riichi
+  if (riichi && (shouldRiichi(v, level) || (level === 'hard' && tweaks.riichiAlways))) return riichi
   return { type: 'discard', seat: v.seat, tile }
 }
 
